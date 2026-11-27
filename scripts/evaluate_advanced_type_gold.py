@@ -1,4 +1,4 @@
-"""Evaluate an explicitly frozen shortlist using the verified human-gold overlay."""
+"""Evaluate a frozen shortlist on human gold or an explicitly requested pseudo-test."""
 
 import argparse
 from collections import defaultdict
@@ -23,14 +23,20 @@ from src.type_classification.features import cache_features, load_features
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset-root", type=Path, required=True)
-    parser.add_argument("--gold-csv", type=Path, required=True)
+    labels = parser.add_mutually_exclusive_group(required=True)
+    labels.add_argument("--gold-csv", type=Path)
+    labels.add_argument("--allow-pseudo-test", action="store_true")
     parser.add_argument("--frozen", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
-    if not args.gold_csv.is_file() or not args.gold_csv.with_suffix(".receipt.json").is_file():
+    if args.gold_csv and (
+        not args.gold_csv.is_file() or not args.gold_csv.with_suffix(".receipt.json").is_file()
+    ):
         parser.error("Gold evaluation requires a completed human-reviewed CSV and its receipt")
-    gold = ClickbaitDataset(args.dataset_root, "test", gold_csv=args.gold_csv)
+    dataset = ClickbaitDataset(
+        args.dataset_root, "test", gold_csv=args.gold_csv, allow_pseudo_test=args.allow_pseudo_test
+    )
     freeze = json.loads(args.frozen.read_text(encoding="utf-8"))
     split_hash = file_sha256(args.dataset_root / "split_assignments.csv")
     schema_hash = file_sha256(args.dataset_root / "label_schema.json")
@@ -49,7 +55,7 @@ def main():
     device = torch.device(args.device)
     text_settings = freeze["text_settings"]
     if any(v and v.get("limit") is not None for v in [text_settings, freeze["image_settings"]]):
-        raise ValueError("Pilot caches cannot define a gold benchmark")
+        raise ValueError("Pilot caches cannot define full test evaluation")
     image_needed = any(EXPERIMENTS[r["experiment"]][0] in IMAGE_MODALITIES for r in runs)
     cache_root = ROOT / "data/local/type-cache"
     text = cache_features(
@@ -80,33 +86,35 @@ def main():
         if cache and json.loads((cache / "settings.json").read_text()) != expected:
             raise ValueError("Test encoder/preprocessing differs from frozen train cache")
     ids, data = load_features(args.dataset_root, "test", text, image)
-    if ids != [row["article_id"] for row in gold.rows]:
-        raise ValueError("Gold overlay and test embeddings are not aligned")
+    if ids != [row["article_id"] for row in dataset.rows]:
+        raise ValueError("Test labels and embeddings are not aligned")
     data["types"] = torch.tensor(
-        [[int(row["type_" + t]) for t in TYPES] for row in gold.rows], dtype=torch.float32
+        [[int(row["type_" + t]) for t in TYPES] for row in dataset.rows], dtype=torch.float32
     )
     data["detection"] = torch.tensor(
-        [int(row["clickbait_label"]) for row in gold.rows], dtype=torch.float32
+        [int(row["clickbait_label"]) for row in dataset.rows], dtype=torch.float32
     )
     if not torch.all((data["types"] == 0) | (data["types"] == 1)) or not torch.equal(
         data["types"].amax(1), data["detection"]
     ):
-        raise ValueError("Gold Type/Detection labels do not satisfy the dataset schema")
+        raise ValueError("Test Type/Detection labels do not satisfy the dataset schema")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".gold-eval-", dir=output.parent) as temp:
+    with TemporaryDirectory(prefix=".test-eval-", dir=output.parent) as temp:
         staged = Path(temp) / "results"
         staged.mkdir()
         results = score_shortlist(
-            freeze, ids, gold.rows, data, device, staged, "test", "human_gold"
+            freeze, ids, dataset.rows, data, device, staged, "test", dataset.target_origin
         )
         write_json(
             staged / "metrics.json",
             {
                 "split": "test",
-                "label_origin": "human_gold",
+                "label_origin": dataset.target_origin,
+                "official_benchmark": not args.allow_pseudo_test,
                 "n": len(ids),
                 "frozen_sha256": file_sha256(args.frozen),
-                "gold_sha256": file_sha256(args.gold_csv),
+                "label_source_sha256": file_sha256(args.gold_csv or args.dataset_root / "data.csv"),
+                **({"gold_sha256": file_sha256(args.gold_csv)} if args.gold_csv else {}),
                 "runs": results,
                 "across_seeds": summarize_seeds(results),
             },

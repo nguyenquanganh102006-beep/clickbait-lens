@@ -36,3 +36,13 @@ python scripts/evaluate_advanced_type_gold.py --dataset-root <snapshot> --gold-c
 ```
 
 Đánh giá gold giữ nguyên checkpoint, cấu hình encoder và ngưỡng validation. Dự đoán test được lưu theo ID, nguồn báo, seed và nguồn nhãn. Cần tạo phiên bản thí nghiệm mới nếu thay shortlist sau khi mở gold.
+
+Để đánh giá trên nhãn hiện có của dataset v1.0, thay tham số `--gold-csv` bằng
+`--allow-pseudo-test` và chỉ định thư mục riêng:
+
+```powershell
+python scripts/evaluate_advanced_type_gold.py --dataset-root ../../data_pr/dataset_v1.0 --allow-pseudo-test --frozen results/advanced-type-final/frozen_shortlist.json --output results/advanced-type-test-pseudo --device cuda
+```
+
+Kết quả này ghi `label_origin=pseudo`, gồm điểm từng seed, trung bình và độ lệch chuẩn,
+cùng dự đoán trên đúng 4.207 ID test. Ngưỡng được lấy từ shortlist đã khóa trên validation.
