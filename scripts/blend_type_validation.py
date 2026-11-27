@@ -1,6 +1,7 @@
 """Fit a cross-encoder ensemble on calibration and score the fixed selection rows."""
 
 import argparse
+from itertools import combinations
 import json
 from pathlib import Path
 import sys
@@ -32,14 +33,15 @@ def blend(dataset, partition_path, base, inputs, output):
             raw.append(source["probabilities"])
     if any(p.shape != true.shape or not np.isfinite(p).all() for p in raw):
         raise ValueError("Invalid predictions")
+    calibration_scores = [np.sort(p[cal], axis=0) for p in raw]
     ranks = [
         np.column_stack(
             [
-                np.searchsorted(np.sort(p[cal, j]), p[:, j], side="right") / cal.sum()
+                np.searchsorted(reference[:, j], p[:, j], side="right") / cal.sum()
                 for j in range(len(TYPES))
             ]
         )
-        for p in raw
+        for p, reference in zip(raw, calibration_scores)
     ]
     # Keep the grid small: individual models and a few base/encoder blends.
     recipes = [(1.0, *([0.0] * len(inputs)))]
@@ -49,6 +51,9 @@ def blend(dataset, partition_path, base, inputs, output):
             recipe[i] = weight
             recipes.append(tuple(recipe))
     recipes.append(tuple([1.0 / len(raw)] * len(raw)))
+    # Encoders can complement each other without the original ensemble.
+    for left, right in combinations(range(1, len(raw)), 2):
+        recipes.append(tuple(0.5 if i in (left, right) else 0.0 for i in range(len(raw))))
     combos = [(w, sum(weight * rank for weight, rank in zip(w, ranks))) for w in recipes]
     scores = []
     for weights, values in combos:
@@ -57,6 +62,7 @@ def blend(dataset, partition_path, base, inputs, output):
         scores.append((weights, values, cut, f1))
     global_mix = max(scores, key=lambda r: r[3].mean())
     output.mkdir(parents=True, exist_ok=False)
+    np.savez(output / "calibration_scores.npz", scores=np.stack(calibration_scores))
     winners = np.argmax([r[3] for r in scores], axis=0)
     label_values = np.column_stack([scores[i][1][:, j] for j, i in enumerate(winners)])
     label_cuts = np.asarray([scores[i][2][j] for j, i in enumerate(winners)])
