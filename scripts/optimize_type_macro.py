@@ -58,30 +58,44 @@ def embeddings(data, interaction=False):
     return torch.cat(features, dim=1)
 
 
-def train_mlp(train, target, val, labels, calibration, seed, power, device, epochs):
+def train_mlp(
+    train, target, val, labels, calibration, seed, power, device, epochs, hierarchical=False
+):
     torch.manual_seed(seed)
     network = nn.Sequential(
         nn.Linear(train.shape[1], 256),
         nn.LayerNorm(256),
         nn.GELU(),
         nn.Dropout(0.2),
-        nn.Linear(256, len(TYPES)),
+        nn.Linear(256, len(TYPES) + int(hierarchical)),
     ).to(device)
     pos = target.sum(0)
-    weights = ((len(target) - pos) / pos.clamp_min(1)).pow(power).clamp(max=20)
-    loss_fn = nn.BCEWithLogitsLoss(pos_weight=weights)
+    detection = target.amax(dim=1)
+    population = detection.sum() if hierarchical else len(target)
+    weights = ((population - pos) / pos.clamp_min(1)).pow(power).clamp(max=20)
+    loss_fn = nn.BCEWithLogitsLoss(pos_weight=weights, reduction="none")
     optimizer = torch.optim.AdamW(network.parameters(), lr=0.001, weight_decay=0.0001)
     best, checkpoint, probabilities, best_epoch = -1.0, None, None, 0
     for epoch in range(1, epochs + 1):
         network.train()
         for idx in torch.randperm(len(train), device=device).split(256):
             optimizer.zero_grad(set_to_none=True)
-            loss = loss_fn(network(train[idx]), target[idx])
+            output = network(train[idx])
+            raw = loss_fn(output[:, : len(TYPES)], target[idx]).mean(1)
+            if hierarchical:
+                active = detection[idx]
+                loss = (raw * active).sum() / active.sum().clamp_min(1)
+                loss += nn.functional.binary_cross_entropy_with_logits(output[:, -1], active)
+            else:
+                loss = raw.mean()
             loss.backward()
             optimizer.step()
         network.eval()
         with torch.inference_mode():
-            prob = network(val).sigmoid().cpu().numpy().astype(np.float64)
+            scores = network(val).sigmoid()
+            if hierarchical:
+                scores = scores[:, : len(TYPES)] * scores[:, -1:]
+            prob = scores.cpu().numpy().astype(np.float64)
         cut = calibrate(labels[calibration], prob[calibration])
         score = f1_columns(labels[calibration], prob[calibration] >= cut).mean()
         if score > best:
@@ -208,13 +222,22 @@ def run(args):
     x_train = embeddings(train_data, args.interaction).to(device)
     x_valid = embeddings(val_data, args.interaction).to(device)
     target = train_data["types"].to(device)
-    for power in (0.0, 0.5) if args.interaction else (0.0, 0.5, 1.0):
+    prefix = "hierarchical" if args.hierarchical else "interaction" if args.interaction else "mlp"
+    for power in (0.0, 0.5) if (args.interaction or args.hierarchical) else (0.0, 0.5, 1.0):
         runs = []
         for seed in (42, 123, 2026):
-            prefix = "interaction" if args.interaction else "mlp"
             name = f"{prefix}-{power:g}-{seed}"
             prob, state, epoch = train_mlp(
-                x_train, target, x_valid, labels, calibration, seed, power, device, args.epochs
+                x_train,
+                target,
+                x_valid,
+                labels,
+                calibration,
+                seed,
+                power,
+                device,
+                args.epochs,
+                args.hierarchical,
             )
             record(name, prob)
             runs.append(prob)
@@ -223,6 +246,7 @@ def run(args):
                     "state_dict": state,
                     "seed": seed,
                     "positive_weight_power": power,
+                    "hierarchical": args.hierarchical,
                     "best_epoch": epoch,
                     "thresholds": results[-1]["thresholds"],
                 },
@@ -295,6 +319,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=25)
     parser.add_argument("--interaction", action="store_true")
+    parser.add_argument("--hierarchical", action="store_true")
     parser.add_argument("--reuse-lexical", type=Path)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     run(parser.parse_args())

@@ -1,0 +1,336 @@
+"""Fine-tune a pretrained text encoder for all five Type labels."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np
+import torch
+from torch import nn
+from transformers import AutoModel, AutoTokenizer, get_cosine_schedule_with_warmup
+from src.common.contracts import TYPES
+from src.common.dataset import file_sha256, read_csv, verify_release
+from src.type_classification.features import TEXT_MODEL, TEXT_REVISION, dataset_rows, load_features
+from scripts.optimize_type_macro import calibrate, f1_columns
+
+
+class TypeEncoder(nn.Module):
+    def __init__(self, backbone, revision, thaw, auxiliary=False, image_dim=0):
+        super().__init__()
+        self.encoder = AutoModel.from_pretrained(backbone, revision=revision, local_files_only=True)
+        self.encoder.requires_grad_(False)
+        for layer in self.encoder.encoder.layer[-thaw:]:
+            layer.requires_grad_(True)
+        text_dim = self.encoder.config.hidden_size
+        self.vision = (
+            nn.Sequential(nn.LayerNorm(image_dim), nn.Linear(image_dim, 128), nn.GELU())
+            if image_dim
+            else None
+        )
+        head_dim = text_dim + (128 if image_dim else 0)
+        self.head = nn.Sequential(
+            nn.LayerNorm(head_dim),
+            nn.Dropout(0.15),
+            nn.Linear(head_dim, len(TYPES) + (3 if auxiliary else 0)),
+        )
+
+    def forward(self, ids, mask, images=None):
+        hidden = self.encoder(input_ids=ids, attention_mask=mask).last_hidden_state.float()
+        pooled = (hidden * mask.unsqueeze(-1)).sum(1) / mask.sum(1, keepdim=True).clamp_min(1)
+        if self.vision is not None:
+            visual = self.vision(images.float())
+            if self.training:
+                visual = visual * (torch.rand(len(visual), 1, device=visual.device) >= 0.15)
+            pooled = torch.cat([pooled, visual], dim=1)
+        return self.head(pooled)
+
+
+def body_text(row, focus):
+    words = row["content"].split()
+    if not focus or len(words) <= 140:
+        return " ".join(words[:300])
+    title_terms = set(re.findall(r"\w{3,}", row["title"].casefold()))
+    chunks = [words[start : start + 90] for start in range(40, min(len(words), 2400), 75)]
+    best = max(
+        chunks,
+        key=lambda chunk: len(
+            title_terms.intersection(re.findall(r"\w{3,}", " ".join(chunk).casefold()))
+        ),
+    )
+    return " ".join(words[:40] + best)
+
+
+def encode(rows, tokenizer, length, segment=None, focus=False):
+    titles = [r["title"] for r in rows]
+    bodies = [body_text(r, focus) for r in rows]
+    if segment is not None:
+        titles = [" ".join(segment(text)) for text in titles]
+        bodies = [" ".join(segment(text)) for text in bodies]
+    else:
+        titles = ["query: " + title for title in titles]
+    title_tokens = tokenizer(
+        titles,
+        add_special_tokens=False,
+        truncation=True,
+        max_length=min(64, length // 2),
+    )["input_ids"]
+    content_tokens = tokenizer(
+        bodies,
+        add_special_tokens=False,
+        truncation=True,
+        max_length=length,
+    )["input_ids"]
+    ids = np.full((len(rows), length), tokenizer.pad_token_id, dtype=np.int32)
+    mask = np.zeros_like(ids, dtype=bool)
+    for i, (title, content) in enumerate(zip(title_tokens, content_tokens)):
+        available = length - tokenizer.num_special_tokens_to_add(pair=True) - len(title)
+        tokens = tokenizer.build_inputs_with_special_tokens(title, content[:available])
+        ids[i, : len(tokens)] = tokens
+        mask[i, : len(tokens)] = True
+    return torch.from_numpy(ids), torch.from_numpy(mask)
+
+
+def run(args):
+    torch.manual_seed(args.seed)
+    torch.set_num_threads(4)
+    verify_release(args.dataset_root)
+    out = args.output
+    out.mkdir(parents=True, exist_ok=False)
+    train = dataset_rows(args.dataset_root, "train")
+    valid = dataset_rows(args.dataset_root, "validation")
+    partition = read_csv(args.partition)
+    if [r["article_id"] for r in partition] != [r["article_id"] for r in valid]:
+        raise ValueError("Validation partition does not match dataset")
+    cal = np.array([r["partition"] == "calibration" for r in partition])
+    y_train = torch.tensor(
+        [[int(r[f"type_{t}"]) for t in TYPES] for r in train], dtype=torch.float32
+    )
+    y_valid = np.array([[int(r[f"type_{t}"]) for t in TYPES] for r in valid], dtype=bool)
+    backbone = str(args.phobert.resolve()) if args.phobert else TEXT_MODEL
+    revision = None if args.phobert else TEXT_REVISION
+    tokenizer = AutoTokenizer.from_pretrained(
+        backbone, revision=revision, local_files_only=True, use_fast=not args.phobert
+    )
+    segment = None
+    if args.phobert:
+        import py_vncorenlp
+
+        start_dir = Path.cwd()
+        try:
+            pipeline = py_vncorenlp.VnCoreNLP(
+                annotators=["wseg"],
+                save_dir=str(args.word_segmenter.resolve()),
+                max_heap_size="-Xmx1g",
+            )
+        finally:
+            os.chdir(start_dir)
+        segment = pipeline.word_segment
+    preprocessing = {
+        "version": 1,
+        "length": args.length,
+        "focus_body": args.focus_body,
+        "backbone": args.phobert_revision if args.phobert else TEXT_REVISION,
+        "data_sha256": file_sha256(args.dataset_root / "data.csv"),
+        "segmenter": (
+            (args.word_segmenter / "revision.txt").read_text().strip() if args.phobert else None
+        ),
+    }
+    key = hashlib.sha256(json.dumps(preprocessing, sort_keys=True).encode()).hexdigest()[:16]
+    cache = ROOT / "data/local/type-tokens" / f"{key}.npz"
+    if cache.is_file():
+        print(f"Reusing tokens: {cache.name}", flush=True)
+        with np.load(cache) as saved:
+            tx, tm, vx, vm = (torch.from_numpy(saved[k]) for k in ("tx", "tm", "vx", "vm"))
+    else:
+        print("Tokenizing train/validation", flush=True)
+        tx, tm = encode(train, tokenizer, args.length, segment, args.focus_body)
+        vx, vm = encode(valid, tokenizer, args.length, segment, args.focus_body)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cache.with_name(f"{cache.stem}-{os.getpid()}.tmp.npz")
+        np.savez(temporary, tx=tx.numpy(), tm=tm.numpy(), vx=vx.numpy(), vm=vm.numpy())
+        temporary.replace(cache)
+    device = torch.device(args.device)
+    tx, tm, y_train = tx.to(device), tm.to(device), y_train.to(device)
+    vx, vm = vx.to(device), vm.to(device)
+    ti, vi, image_dim = None, None, 0
+    if args.image_cache:
+        vectors = []
+        for split, rows in (("train", train), ("validation", valid)):
+            ids, data = load_features(args.dataset_root, split, args.text_cache, args.image_cache)
+            if ids != [r["article_id"] for r in rows]:
+                raise ValueError("Vision cache does not match the text rows")
+            vectors.append((data["image"] * data["image_mask"][:, None]).to(device))
+        ti, vi = vectors
+        image_dim = ti.shape[-1]
+    model = TypeEncoder(
+        backbone, revision, args.layers, auxiliary=bool(args.aux_tc), image_dim=image_dim
+    ).to(device)
+    if args.aux_tc:
+        tc_classes = {"Consistent": 0, "Inconsistent": 1, "Insufficient Evidence": 2}
+        tc_target = torch.tensor([tc_classes[r["consistency_tc"]] for r in train], device=device)
+        tc_weights = (len(train) / tc_target.bincount(minlength=3).clamp_min(1)).sqrt()
+    trainable = {k: p for k, p in model.named_parameters() if p.requires_grad}
+    opt = torch.optim.AdamW(
+        [
+            {
+                "params": [p for k, p in trainable.items() if k.startswith("encoder.")],
+                "lr": args.lr,
+            },
+            {
+                "params": [p for k, p in trainable.items() if not k.startswith("encoder.")],
+                "lr": args.lr * 5,
+            },
+        ],
+        weight_decay=0.01,
+    )
+    updates = (len(train) + args.batch_size - 1) // args.batch_size
+    schedule = get_cosine_schedule_with_warmup(opt, updates // 10, updates * args.epochs)
+    pos = y_train.sum(0)
+    weight = ((len(train) - pos) / pos.clamp_min(1)).pow(args.weight_power).clamp(max=20)
+    loss_fn = nn.BCEWithLogitsLoss(pos_weight=weight, reduction="none")
+    use_amp = device.type == "cuda"
+    scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
+    config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
+    config.update(
+        {
+            "model": "vinai/phobert-base-v2" if args.phobert else TEXT_MODEL,
+            "revision": revision or args.phobert_revision,
+            **(
+                {
+                    "backbone_weights_sha256": file_sha256(args.phobert / "pytorch_model.bin"),
+                    "word_segmenter_revision": (args.word_segmenter / "revision.txt")
+                    .read_text()
+                    .strip(),
+                }
+                if args.phobert
+                else {}
+            ),
+            "label_origin": "pseudo",
+            "split_sha256": file_sha256(args.dataset_root / "split_assignments.csv"),
+            "partition_sha256": file_sha256(args.partition),
+        }
+    )
+    (out / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+    history, best_score = [], -1
+    start = time.perf_counter()
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        for step, idx in enumerate(
+            torch.randperm(len(train), device=device).split(args.batch_size), 1
+        ):
+            opt.zero_grad(set_to_none=True)
+            with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
+                prediction = model(tx[idx], tm[idx], ti[idx] if ti is not None else None)
+                logits = prediction[:, : len(TYPES)]
+                loss = loss_fn(logits, y_train[idx])
+                if args.negative_gamma:
+                    focus = torch.where(
+                        y_train[idx].bool(),
+                        1.0,
+                        logits.detach().float().sigmoid().pow(args.negative_gamma),
+                    )
+                    loss = loss * focus
+                loss = loss.mean()
+                if args.aux_tc:
+                    loss = loss + args.aux_tc * nn.functional.cross_entropy(
+                        prediction[:, len(TYPES) :], tc_target[idx], weight=tc_weights
+                    )
+            if not torch.isfinite(loss):
+                raise RuntimeError("Nonfinite training loss")
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
+            nn.utils.clip_grad_norm_(trainable.values(), 1.0)
+            before = scaler.get_scale()
+            scaler.step(opt)
+            scaler.update()
+            if scaler.get_scale() >= before:
+                schedule.step()
+            if step % 128 == 0:
+                print(
+                    f"Epoch {epoch}, {step}/{updates} batches, loss={loss.item():.4f}", flush=True
+                )
+        model.eval()
+        probabilities = []
+        with (
+            torch.inference_mode(),
+            torch.autocast(device.type, dtype=torch.float16, enabled=use_amp),
+        ):
+            for index in range(0, len(vx), args.batch_size * 2):
+                section = slice(index, index + args.batch_size * 2)
+                scores = model(vx[section], vm[section], vi[section] if vi is not None else None)
+                probabilities.append(scores[:, : len(TYPES)].float().sigmoid().cpu().numpy())
+        prob = np.concatenate(probabilities).astype(np.float64)
+        cuts = calibrate(y_valid[cal], prob[cal])
+        calibration_score = float(f1_columns(y_valid[cal], prob[cal] >= cuts).mean())
+        history.append({"epoch": epoch, "calibration_macro_f1": calibration_score})
+        print(json.dumps(history[-1]), flush=True)
+        if calibration_score > best_score:
+            best_score = calibration_score
+            best = {"epoch": epoch, "thresholds": cuts.tolist(), "calibration_macro_f1": best_score}
+            torch.save({k: p.detach().cpu() for k, p in trainable.items()}, out / "trainable.pt")
+            np.savez(
+                out / "validation.npz", ids=[r["article_id"] for r in valid], probabilities=prob
+            )
+    with np.load(out / "validation.npz") as archive:
+        prob = archive["probabilities"]
+    per_label = f1_columns(y_valid[~cal], prob[~cal] >= np.asarray(best["thresholds"]))
+    result = {
+        **best,
+        "history": history,
+        "seconds": time.perf_counter() - start,
+        "selection_macro_f1": float(per_label.mean()),
+        "selection_per_label": dict(zip(TYPES, per_label.tolist())),
+    }
+    (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--dataset-root", required=True, type=Path)
+    p.add_argument(
+        "--partition",
+        default=ROOT / "results/type-macro-f1-opt-v1/validation_partition.csv",
+        type=Path,
+    )
+    p.add_argument("--output", required=True, type=Path)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--epochs", type=int, default=3)
+    p.add_argument("--length", type=int, default=160)
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--layers", type=int, default=4)
+    p.add_argument("--lr", type=float, default=2e-5)
+    p.add_argument("--weight-power", type=float, default=0.5)
+    p.add_argument("--negative-gamma", type=float, default=0.0)
+    p.add_argument("--focus-body", action="store_true")
+    p.add_argument("--aux-tc", type=float, default=0.0)
+    p.add_argument("--text-cache", type=Path)
+    p.add_argument("--image-cache", type=Path)
+    p.add_argument("--phobert", type=Path)
+    p.add_argument("--phobert-revision")
+    p.add_argument("--word-segmenter", type=Path)
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = p.parse_args()
+    if args.phobert and (not args.phobert_revision or not args.word_segmenter):
+        p.error("PhoBERT requires a model revision and a Vietnamese word segmenter")
+    if args.image_cache and not args.text_cache:
+        p.error("Image fusion requires --text-cache and --image-cache")
+    if not (
+        1 <= args.layers <= 12
+        and 32 <= args.length <= 256
+        and args.epochs >= 1
+        and args.batch_size >= 1
+        and args.lr > 0
+        and args.negative_gamma >= 0
+        and args.aux_tc >= 0
+    ):
+        p.error("Invalid training arguments")
+    run(args)

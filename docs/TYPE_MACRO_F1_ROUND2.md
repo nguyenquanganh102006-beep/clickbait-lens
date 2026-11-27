@@ -1,0 +1,25 @@
+# Vòng 2 hướng tới macro-F1 0,7
+
+So sánh trên cùng 2.478 bài selection với mốc 0,4947 đã có. Dùng 1.728 bài calibration để chọn checkpoint, ngưỡng và tỷ lệ pha. Các lượt mới bỏ cơ chế frozen embedding, cập nhật các lớp cuối của encoder bằng nhãn Type. Các báo cáo đều ghi rõ pseudo-label và validation.
+
+- E5-small, 4 lớp cuối, 160 token, weighted BCE, 3 epoch, LR encoder 2e-5.
+- PhoBERT-base-v2, 4 lớp cuối, 128 token, weighted BCE, 3 epoch, LR encoder 3e-5. Tách từ bằng VnCoreNLP trước tokenization.
+- E5-small ưu tiên đoạn khớp tiêu đề, 6 lớp cuối, 192 token, 4 epoch, LR 3e-5, giảm trọng số negative dễ với gamma 2. Đây là thay đổi nhiều yếu tố trong một cấu hình.
+- Thử pha xác suất giữa các encoder và ứng viên MLP + TF-IDF. Quy đổi thành percentile trên calibration trước khi pha và chọn ngưỡng.
+- MLP phân cấp dự đoán cả Detection và phân phối Type trên bài clickbait. Tính xác suất Type bằng tích hai đầu dự đoán. Thử unweighted và weighted BCE qua ba seed.
+- E5-small với đầu phụ Title–Content Consistency, trọng số loss 0,3. Chỉ dùng nhãn Consistency làm tín hiệu huấn luyện trên train.
+- PhoBERT mở đủ 12 lớp encoder, seed 123, 192 token, batch 16, LR 2e-5, 4 epoch và chọn đoạn liên quan. Thử thêm PhoBERT mở 8 lớp với embedding SigLIP đã cache, có dropout riêng cho ảnh.
+- Phân tích số gán thừa/bỏ sót, nhóm nguồn/độ dài và mẫu lỗi theo từng nhãn. Tách nhận xét trên pseudo-label khỏi việc xác minh chất lượng nhãn.
+
+E5 dùng revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, PhoBERT dùng `86cd7fd4c148980922ac11a2cf5e257f2ba639e1` và VnCoreNLP lấy từ revision `62bbc58fe5d113c898eae112656be97dcf50b3a0`. Tệp `config.json` của từng lượt ghi tham số, hash partition và nguồn nhãn. PhoBERT cần Java và `py_vncorenlp==0.1.4`; mô hình tách từ và checkpoint nguồn là tài nguyên cục bộ.
+
+Các lệnh từ checkout nghiên cứu:
+
+```powershell
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-e5-s42
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-e5-focus-s42 --epochs 4 --length 192 --batch-size 24 --layers 6 --lr 3e-5 --weight-power 0.25 --negative-gamma 2 --focus-body
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-e5-tc-s42 --epochs 3 --length 192 --batch-size 24 --layers 6 --lr 3e-5 --weight-power 0.5 --aux-tc 0.3 --focus-body
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-phobert-s42 --epochs 3 --length 128 --batch-size 32 --layers 4 --lr 3e-5 --phobert data/local/phobert-v2 --phobert-revision 86cd7fd4c148980922ac11a2cf5e257f2ba639e1 --word-segmenter data/local/vncorenlp
+```
+
+Checkpoint fine-tune lưu riêng tham số được mở khóa. Nạp encoder theo đúng revision, dựng head theo config và áp dụng `trainable.pt` vào các tên tham số tương ứng. Dự đoán validation mang ID trong `validation.npz`. Dùng `blend_type_validation.py` để pha và `analyze_type_errors.py` để kiểm tra ca lỗi trên cùng partition.
