@@ -174,9 +174,9 @@ def evidence_views(root, source, train, focus):
     return indexes, views, source_hash
 
 
-def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True):
+def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True, title_only=False):
     titles = [r["title"] for r in rows]
-    bodies = [body_text(r, focus) for r in rows]
+    bodies = [] if title_only else [body_text(r, focus) for r in rows]
     if segment is not None:
         titles = [" ".join(segment(text)) for text in titles]
         bodies = [" ".join(segment(text)) for text in bodies]
@@ -186,19 +186,27 @@ def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True
         titles,
         add_special_tokens=False,
         truncation=True,
-        max_length=min(64, length // 2),
+        max_length=(
+            length - tokenizer.num_special_tokens_to_add(pair=False)
+            if title_only
+            else min(64, length // 2)
+        ),
     )["input_ids"]
-    content_tokens = tokenizer(
-        bodies,
-        add_special_tokens=False,
-        truncation=True,
-        max_length=length,
-    )["input_ids"]
+    content_tokens = [None] * len(rows)
+    if not title_only:
+        content_tokens = tokenizer(
+            bodies,
+            add_special_tokens=False,
+            truncation=True,
+            max_length=length,
+        )["input_ids"]
     ids = np.full((len(rows), length), tokenizer.pad_token_id, dtype=np.int32)
     mask = np.zeros_like(ids, dtype=bool)
     for i, (title, content) in enumerate(zip(title_tokens, content_tokens)):
-        available = length - tokenizer.num_special_tokens_to_add(pair=True) - len(title)
-        tokens = tokenizer.build_inputs_with_special_tokens(title, content[:available])
+        if content is not None:
+            available = length - tokenizer.num_special_tokens_to_add(pair=True) - len(title)
+            content = content[:available]
+        tokens = tokenizer.build_inputs_with_special_tokens(title, content)
         ids[i, : len(tokens)] = tokens
         mask[i, : len(tokens)] = True
     return torch.from_numpy(ids), torch.from_numpy(mask)
@@ -250,6 +258,7 @@ def run(args):
         segment = pipeline.word_segment
     preprocessing = {
         "version": 1,
+        **({"title_only": True} if args.title_only else {}),
         "length": args.length,
         "focus_body": args.focus_body,
         "backbone": revision or args.phobert_revision,
@@ -266,8 +275,14 @@ def run(args):
             tx, tm, vx, vm = (torch.from_numpy(saved[k]) for k in ("tx", "tm", "vx", "vm"))
     else:
         print("Tokenizing train/validation", flush=True)
-        tx, tm = encode(train, tokenizer, args.length, segment, args.focus_body, not args.bamibert)
-        vx, vm = encode(valid, tokenizer, args.length, segment, args.focus_body, not args.bamibert)
+        encoding = dict(
+            segment=segment,
+            focus=args.focus_body,
+            query_prefix=not args.bamibert,
+            title_only=args.title_only,
+        )
+        tx, tm = encode(train, tokenizer, args.length, **encoding)
+        vx, vm = encode(valid, tokenizer, args.length, **encoding)
         cache.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache.with_name(f"{cache.stem}-{os.getpid()}.tmp.npz")
         np.savez(temporary, tx=tx.numpy(), tm=tm.numpy(), vx=vx.numpy(), vm=vm.numpy())
@@ -322,6 +337,8 @@ def run(args):
         }
         if (
             args.image_cache
+            or args.title_only
+            or previous.get("title_only")
             or previous.get("image_cache")
             or args.aux_subtype
             or previous.get("aux_subtype")
@@ -541,6 +558,7 @@ if __name__ == "__main__":
     p.add_argument("--misleading-hard-negative", type=float, default=1.0)
     p.add_argument("--initialize-from", type=Path)
     p.add_argument("--focus-body", action="store_true")
+    p.add_argument("--title-only", action="store_true")
     p.add_argument("--aux-tc", type=float, default=0.0)
     p.add_argument("--aux-subtype", type=float, default=0.0)
     p.add_argument("--subtype-csv", type=Path)
@@ -562,6 +580,8 @@ if __name__ == "__main__":
         p.error("Subtype supervision requires --subtype-csv")
     if args.image_cache and not args.text_cache:
         p.error("Image fusion requires --text-cache and --image-cache")
+    if args.title_only and (args.focus_body or args.evidence_source or args.image_cache):
+        p.error("Title-only mode cannot use body windows or images")
     if not (
         1 <= args.layers <= 12
         and 32 <= args.length <= (512 if args.bamibert else 256)
