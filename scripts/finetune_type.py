@@ -173,11 +173,44 @@ def run(args):
     model = TypeEncoder(
         backbone, revision, args.layers, auxiliary=bool(args.aux_tc), image_dim=image_dim
     ).to(device)
+    split_hash = file_sha256(args.dataset_root / "split_assignments.csv")
+    partition_hash = file_sha256(args.partition)
+    inherited = set()
+    if args.initialize_from:
+        previous = json.loads(
+            args.initialize_from.with_name("config.json").read_text(encoding="utf-8")
+        )
+        expected = {
+            "split_sha256": split_hash,
+            "partition_sha256": partition_hash,
+            "revision": revision or args.phobert_revision,
+            "length": args.length,
+            "focus_body": args.focus_body,
+            "aux_tc": args.aux_tc,
+        }
+        if (
+            args.image_cache
+            or previous.get("image_cache")
+            or any(previous.get(k) != v for k, v in expected.items())
+        ):
+            raise ValueError("Warm start requires matching text architecture and preprocessing")
+        weights = torch.load(args.initialize_from, weights_only=True, map_location="cpu")
+        updated = {key for key, parameter in model.named_parameters() if parameter.requires_grad}
+        if not updated <= weights.keys():
+            raise ValueError("Warm-start checkpoint is missing parameters to be fine-tuned")
+        incompatibility = model.load_state_dict(weights, strict=False)
+        if incompatibility.unexpected_keys:
+            raise ValueError(f"Unexpected warm-start parameters: {incompatibility.unexpected_keys}")
+        inherited = set(weights)
+        del weights
     if args.aux_tc:
         tc_classes = {"Consistent": 0, "Inconsistent": 1, "Insufficient Evidence": 2}
         tc_target = torch.tensor([tc_classes[r["consistency_tc"]] for r in train], device=device)
         tc_weights = (len(train) / tc_target.bincount(minlength=3).clamp_min(1)).sqrt()
     trainable = {k: p for k, p in model.named_parameters() if p.requires_grad}
+    checkpoint_parameters = {
+        k: p for k, p in model.named_parameters() if k in trainable or k in inherited
+    }
     opt = torch.optim.AdamW(
         [
             {
@@ -214,8 +247,13 @@ def run(args):
                 else {}
             ),
             "label_origin": "pseudo",
-            "split_sha256": file_sha256(args.dataset_root / "split_assignments.csv"),
-            "partition_sha256": file_sha256(args.partition),
+            "split_sha256": split_hash,
+            "partition_sha256": partition_hash,
+            **(
+                {"initialize_sha256": file_sha256(args.initialize_from)}
+                if args.initialize_from
+                else {}
+            ),
         }
     )
     (out / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
@@ -238,6 +276,12 @@ def run(args):
                         logits.detach().float().sigmoid().pow(args.negative_gamma),
                     )
                     loss = loss * focus
+                if args.misleading_hard_negative != 1:
+                    j = TYPES.index("misleading_presentation")
+                    target = y_train[idx]
+                    hard = (target[:, j] == 0) & target.bool().any(dim=1)
+                    weighted = loss[:, j] * torch.where(hard, args.misleading_hard_negative, 1.0)
+                    loss = torch.cat([loss[:, :j], weighted[:, None], loss[:, j + 1 :]], dim=1)
                 loss = loss.mean()
                 if args.aux_tc:
                     loss = loss + args.aux_tc * nn.functional.cross_entropy(
@@ -275,7 +319,10 @@ def run(args):
         if calibration_score > best_score:
             best_score = calibration_score
             best = {"epoch": epoch, "thresholds": cuts.tolist(), "calibration_macro_f1": best_score}
-            torch.save({k: p.detach().cpu() for k, p in trainable.items()}, out / "trainable.pt")
+            torch.save(
+                {k: p.detach().cpu() for k, p in checkpoint_parameters.items()},
+                out / "trainable.pt",
+            )
             np.savez(
                 out / "validation.npz", ids=[r["article_id"] for r in valid], probabilities=prob
             )
@@ -310,6 +357,8 @@ if __name__ == "__main__":
     p.add_argument("--lr", type=float, default=2e-5)
     p.add_argument("--weight-power", type=float, default=0.5)
     p.add_argument("--negative-gamma", type=float, default=0.0)
+    p.add_argument("--misleading-hard-negative", type=float, default=1.0)
+    p.add_argument("--initialize-from", type=Path)
     p.add_argument("--focus-body", action="store_true")
     p.add_argument("--aux-tc", type=float, default=0.0)
     p.add_argument("--text-cache", type=Path)
@@ -330,6 +379,7 @@ if __name__ == "__main__":
         and args.batch_size >= 1
         and args.lr > 0
         and args.negative_gamma >= 0
+        and args.misleading_hard_negative >= 1
         and args.aux_tc >= 0
     ):
         p.error("Invalid training arguments")
