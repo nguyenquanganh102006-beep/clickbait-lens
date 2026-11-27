@@ -9,6 +9,7 @@ So sánh trên cùng 2.478 bài selection với mốc 0,4947 đã có. Dùng 1.7
 - MLP phân cấp dự đoán cả Detection và phân phối Type trên bài clickbait. Tính xác suất Type bằng tích hai đầu dự đoán. Thử unweighted và weighted BCE qua ba seed.
 - E5-small với đầu phụ Title–Content Consistency, trọng số loss 0,3. Chỉ dùng nhãn Consistency làm tín hiệu huấn luyện trên train.
 - PhoBERT mở đủ 12 lớp encoder, seed 123, 192 token, batch 16, LR 2e-5, 4 epoch và chọn đoạn liên quan. Thử thêm PhoBERT mở 8 lớp với embedding SigLIP đã cache, có dropout riêng cho ảnh.
+- So sánh Linear SVM trên TF-IDF ký tự của tiêu đề, TF-IDF từ của đoạn liên quan và 13 đặc trưng bề mặt. Thử C = 0,25/1/4 và trọng số TF-IDF nội dung 0/0,5/1. Chọn C, trọng số và ngưỡng bằng calibration. Đặc trưng chỉ đọc tiêu đề và nội dung.
 - Phân tích số gán thừa/bỏ sót, nhóm nguồn/độ dài và mẫu lỗi theo từng nhãn. Tách nhận xét trên pseudo-label khỏi việc xác minh chất lượng nhãn.
 
 E5 dùng revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`, PhoBERT dùng `86cd7fd4c148980922ac11a2cf5e257f2ba639e1` và VnCoreNLP lấy từ revision `62bbc58fe5d113c898eae112656be97dcf50b3a0`. Tệp `config.json` của từng lượt ghi tham số, hash partition và nguồn nhãn. PhoBERT cần Java và `py_vncorenlp==0.1.4`; mô hình tách từ và checkpoint nguồn là tài nguyên cục bộ.
