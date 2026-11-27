@@ -26,6 +26,11 @@ Muốn chạy thêm seed trên cache đã có, truyền `--seed 123` hoặc `--s
 
 Sau khi hai người duyệt độc lập và nhóm phân xử bất đồng, dùng CSV gold đã xuất kèm receipt:
 
+`python scripts/check_gold_reviews.py --dataset-root <snapshot>` kiểm tra tiến độ từng phiếu
+theo quy tắc của snapshot. Sau khi cả hai phiếu hoàn tất, lệnh cho người điều phối biết
+các ID còn cần phân xử. Khi `ready_to_finalize` là `true`, dùng lệnh `finalize_gold.py`
+theo README của snapshot để xuất CSV và receipt.
+
 ```powershell
 python scripts/evaluate_advanced_type_gold.py --dataset-root <snapshot> --gold-csv <gold_test_v1.csv> --frozen results/advanced-type-final/frozen_shortlist.json --output results/advanced-type-gold
 ```
