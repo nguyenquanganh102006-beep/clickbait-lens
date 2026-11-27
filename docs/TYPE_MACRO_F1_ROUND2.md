@@ -30,3 +30,10 @@ python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --outp
 ```
 
 Checkpoint fine-tune lưu riêng tham số được mở khóa. Nạp encoder theo đúng revision, dựng head theo config và áp dụng `trainable.pt` vào các tên tham số tương ứng. Dự đoán validation mang ID trong `validation.npz`. Dùng `blend_type_validation.py` để pha và `analyze_type_errors.py` để kiểm tra ca lỗi trên cùng partition.
+
+Thử một cấu hình BamiBERT + SigLIP với đầu văn bản 384 token, tối đa 300 từ đầu của nội dung, 6 lớp mở khóa, batch 12, LR encoder 2e-5, 3 epoch và seed 42. Cấu hình này đổi cả encoder lẫn ngữ cảnh so với PhoBERT + SigLIP. Dùng cùng split, cache ảnh và tiêu chí chọn checkpoint. [Model card BamiBERT](https://huggingface.co/Qualcomm-AI-Research/BamiBERT/tree/57bc1340debbe4e348ec549047a763caebe4a977)
+
+```powershell
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qualcomm-AI-Research/BamiBERT', revision='57bc1340debbe4e348ec549047a763caebe4a977', local_dir='data/local/bamibert-57bc134', allow_patterns=['*.json','model.safetensors'])"
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-bamibert-image-s42 --bamibert --length 384 --layers 6 --batch-size 12 --epochs 3 --text-cache data/local/type-cache/text-83a33f2b92f6ce93 --image-cache data/local/type-cache/image-cec2ede12190eccd
+```

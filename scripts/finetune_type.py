@@ -22,6 +22,11 @@ from src.type_classification.features import TEXT_MODEL, TEXT_REVISION, dataset_
 from scripts.optimize_type_macro import calibrate, f1_columns
 
 
+BAMIBERT_MODEL = "Qualcomm-AI-Research/BamiBERT"
+BAMIBERT_REVISION = "57bc1340debbe4e348ec549047a763caebe4a977"
+BAMIBERT_PATH = ROOT / "data/local" / f"bamibert-{BAMIBERT_REVISION[:7]}"
+
+
 class TypeEncoder(nn.Module):
     def __init__(self, backbone, revision, thaw, auxiliary=False, image_dim=0, subtype=False):
         super().__init__()
@@ -90,13 +95,13 @@ def subtype_targets(root, source, train):
     return torch.tensor(targets, dtype=torch.float32), torch.tensor(masks, dtype=torch.bool)
 
 
-def encode(rows, tokenizer, length, segment=None, focus=False):
+def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True):
     titles = [r["title"] for r in rows]
     bodies = [body_text(r, focus) for r in rows]
     if segment is not None:
         titles = [" ".join(segment(text)) for text in titles]
         bodies = [" ".join(segment(text)) for text in bodies]
-    else:
+    elif query_prefix:
         titles = ["query: " + title for title in titles]
     title_tokens = tokenizer(
         titles,
@@ -136,8 +141,12 @@ def run(args):
         [[int(r[f"type_{t}"]) for t in TYPES] for r in train], dtype=torch.float32
     )
     y_valid = np.array([[int(r[f"type_{t}"]) for t in TYPES] for r in valid], dtype=bool)
-    backbone = str(args.phobert.resolve()) if args.phobert else TEXT_MODEL
-    revision = None if args.phobert else TEXT_REVISION
+    model_id = BAMIBERT_MODEL if args.bamibert else TEXT_MODEL
+    backbone, revision = TEXT_MODEL, TEXT_REVISION
+    if args.phobert:
+        backbone, revision = str(args.phobert.resolve()), None
+    elif args.bamibert:
+        backbone, revision = str(BAMIBERT_PATH), BAMIBERT_REVISION
     tokenizer = AutoTokenizer.from_pretrained(
         backbone, revision=revision, local_files_only=True, use_fast=not args.phobert
     )
@@ -159,7 +168,7 @@ def run(args):
         "version": 1,
         "length": args.length,
         "focus_body": args.focus_body,
-        "backbone": args.phobert_revision if args.phobert else TEXT_REVISION,
+        "backbone": revision or args.phobert_revision,
         "data_sha256": file_sha256(args.dataset_root / "data.csv"),
         "segmenter": (
             (args.word_segmenter / "revision.txt").read_text().strip() if args.phobert else None
@@ -173,8 +182,8 @@ def run(args):
             tx, tm, vx, vm = (torch.from_numpy(saved[k]) for k in ("tx", "tm", "vx", "vm"))
     else:
         print("Tokenizing train/validation", flush=True)
-        tx, tm = encode(train, tokenizer, args.length, segment, args.focus_body)
-        vx, vm = encode(valid, tokenizer, args.length, segment, args.focus_body)
+        tx, tm = encode(train, tokenizer, args.length, segment, args.focus_body, not args.bamibert)
+        vx, vm = encode(valid, tokenizer, args.length, segment, args.focus_body, not args.bamibert)
         cache.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache.with_name(f"{cache.stem}-{os.getpid()}.tmp.npz")
         np.savez(temporary, tx=tx.numpy(), tm=tm.numpy(), vx=vx.numpy(), vm=vm.numpy())
@@ -270,7 +279,7 @@ def run(args):
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update(
         {
-            "model": "vinai/phobert-base-v2" if args.phobert else TEXT_MODEL,
+            "model": "vinai/phobert-base-v2" if args.phobert else model_id,
             "revision": revision or args.phobert_revision,
             **(
                 {
@@ -280,6 +289,11 @@ def run(args):
                     .strip(),
                 }
                 if args.phobert
+                else {}
+            ),
+            **(
+                {"backbone_weights_sha256": file_sha256(BAMIBERT_PATH / "model.safetensors")}
+                if args.bamibert
                 else {}
             ),
             "label_origin": "pseudo",
@@ -426,7 +440,9 @@ if __name__ == "__main__":
     p.add_argument("--subtype-csv", type=Path)
     p.add_argument("--text-cache", type=Path)
     p.add_argument("--image-cache", type=Path)
-    p.add_argument("--phobert", type=Path)
+    encoder = p.add_mutually_exclusive_group()
+    encoder.add_argument("--phobert", type=Path)
+    encoder.add_argument("--bamibert", action="store_true")
     p.add_argument("--phobert-revision")
     p.add_argument("--word-segmenter", type=Path)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -439,7 +455,7 @@ if __name__ == "__main__":
         p.error("Image fusion requires --text-cache and --image-cache")
     if not (
         1 <= args.layers <= 12
-        and 32 <= args.length <= 256
+        and 32 <= args.length <= (512 if args.bamibert else 256)
         and args.epochs >= 1
         and args.batch_size >= 1
         and args.lr > 0
