@@ -1,6 +1,7 @@
 """Compare lightweight Type improvements on a grouped validation partition."""
 
 import argparse
+from collections import Counter
 import csv
 import hashlib
 import json
@@ -59,7 +60,17 @@ def embeddings(data, interaction=False):
 
 
 def train_mlp(
-    train, target, val, labels, calibration, seed, power, device, epochs, hierarchical=False
+    train,
+    target,
+    val,
+    labels,
+    calibration,
+    seed,
+    power,
+    device,
+    epochs,
+    hierarchical=False,
+    sample_weight=None,
 ):
     torch.manual_seed(seed)
     network = nn.Sequential(
@@ -87,7 +98,11 @@ def train_mlp(
                 loss = (raw * active).sum() / active.sum().clamp_min(1)
                 loss += nn.functional.binary_cross_entropy_with_logits(output[:, -1], active)
             else:
-                loss = raw.mean()
+                if sample_weight is None:
+                    loss = raw.mean()
+                else:
+                    weight = sample_weight[idx]
+                    loss = (raw * weight).sum() / weight.sum()
             loss.backward()
             optimizer.step()
         network.eval()
@@ -223,7 +238,20 @@ def run(args):
     x_valid = embeddings(val_data, args.interaction).to(device)
     target = train_data["types"].to(device)
     prefix = "hierarchical" if args.hierarchical else "interaction" if args.interaction else "mlp"
-    for power in (0.0, 0.5) if (args.interaction or args.hierarchical) else (0.0, 0.5, 1.0):
+    sample_weight = None
+    if args.source_weight:
+        source_counts = Counter(row["source"] for row in train_rows)
+        weight = np.asarray(
+            [1 / source_counts[r["source"]] ** args.source_weight for r in train_rows]
+        )
+        weight = np.clip(weight / weight.mean(), 0.3, 4.0)
+        sample_weight = torch.as_tensor(weight, dtype=torch.float32, device=device)
+        prefix = f"source-{args.source_weight:g}-{prefix}"
+    for power in (
+        (0.0, 0.5)
+        if (args.interaction or args.hierarchical or args.source_weight)
+        else (0.0, 0.5, 1.0)
+    ):
         runs = []
         for seed in (42, 123, 2026):
             name = f"{prefix}-{power:g}-{seed}"
@@ -238,6 +266,7 @@ def run(args):
                 device,
                 args.epochs,
                 args.hierarchical,
+                sample_weight,
             )
             record(name, prob)
             runs.append(prob)
@@ -247,6 +276,7 @@ def run(args):
                     "seed": seed,
                     "positive_weight_power": power,
                     "hierarchical": args.hierarchical,
+                    "source_weight": args.source_weight,
                     "best_epoch": epoch,
                     "thresholds": results[-1]["thresholds"],
                 },
@@ -320,6 +350,10 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=25)
     parser.add_argument("--interaction", action="store_true")
     parser.add_argument("--hierarchical", action="store_true")
+    parser.add_argument("--source-weight", type=float, default=0)
     parser.add_argument("--reuse-lexical", type=Path)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if not 0 <= args.source_weight <= 1 or (args.source_weight and args.hierarchical):
+        parser.error("Source weighting must be within [0, 1] and is only available for flat Type")
+    run(args)
