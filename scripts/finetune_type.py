@@ -23,7 +23,7 @@ from scripts.optimize_type_macro import calibrate, f1_columns
 
 
 class TypeEncoder(nn.Module):
-    def __init__(self, backbone, revision, thaw, auxiliary=False, image_dim=0):
+    def __init__(self, backbone, revision, thaw, auxiliary=False, image_dim=0, subtype=False):
         super().__init__()
         self.encoder = AutoModel.from_pretrained(backbone, revision=revision, local_files_only=True)
         self.encoder.requires_grad_(False)
@@ -39,7 +39,7 @@ class TypeEncoder(nn.Module):
         self.head = nn.Sequential(
             nn.LayerNorm(head_dim),
             nn.Dropout(0.15),
-            nn.Linear(head_dim, len(TYPES) + (3 if auxiliary else 0)),
+            nn.Linear(head_dim, len(TYPES) + 3 * (int(auxiliary) + int(subtype))),
         )
 
     def forward(self, ids, mask, images=None):
@@ -66,6 +66,28 @@ def body_text(row, focus):
         ),
     )
     return " ".join(words[:40] + best)
+
+
+def subtype_targets(root, source, train):
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if file_sha256(source) != manifest["source_sha256"]:
+        raise ValueError("Auxiliary labels must come from the original source snapshot")
+    train_ids = {r["article_id"] for r in train}
+    annotations = {r["article_id"]: r for r in read_csv(source) if r["article_id"] in train_ids}
+    names = ("framing", "image_text_mismatch", "context_manipulation")
+    targets, masks = [], []
+    for row in train:
+        original = annotations[row["article_id"]]
+        label = int(row["type_misleading_presentation"])
+        if label != int(original["type_misleading_presentation"]):
+            raise ValueError("Auxiliary label does not match dataset snapshot")
+        values = json.loads(original["misleading_subtype"] or "null") if label else []
+        known = not label or (
+            isinstance(values, list) and bool(values) and set(values).issubset(names)
+        )
+        targets.append([int(known and name in values) for name in names])
+        masks.append(known)
+    return torch.tensor(targets, dtype=torch.float32), torch.tensor(masks, dtype=torch.bool)
 
 
 def encode(rows, tokenizer, length, segment=None, focus=False):
@@ -171,7 +193,12 @@ def run(args):
         ti, vi = vectors
         image_dim = ti.shape[-1]
     model = TypeEncoder(
-        backbone, revision, args.layers, auxiliary=bool(args.aux_tc), image_dim=image_dim
+        backbone,
+        revision,
+        args.layers,
+        auxiliary=bool(args.aux_tc),
+        image_dim=image_dim,
+        subtype=bool(args.aux_subtype),
     ).to(device)
     split_hash = file_sha256(args.dataset_root / "split_assignments.csv")
     partition_hash = file_sha256(args.partition)
@@ -191,6 +218,8 @@ def run(args):
         if (
             args.image_cache
             or previous.get("image_cache")
+            or args.aux_subtype
+            or previous.get("aux_subtype")
             or any(previous.get(k) != v for k, v in expected.items())
         ):
             raise ValueError("Warm start requires matching text architecture and preprocessing")
@@ -207,6 +236,13 @@ def run(args):
         tc_classes = {"Consistent": 0, "Inconsistent": 1, "Insufficient Evidence": 2}
         tc_target = torch.tensor([tc_classes[r["consistency_tc"]] for r in train], device=device)
         tc_weights = (len(train) / tc_target.bincount(minlength=3).clamp_min(1)).sqrt()
+    if args.aux_subtype:
+        subtype_y, subtype_mask = subtype_targets(args.dataset_root, args.subtype_csv, train)
+        subtype_y, subtype_mask = subtype_y.to(device), subtype_mask.to(device)
+        pos_subtype = subtype_y.sum(0)
+        subtype_weights = (
+            ((subtype_mask.sum() - pos_subtype) / pos_subtype.clamp_min(1)).sqrt().clamp(max=20)
+        )
     trainable = {k: p for k, p in model.named_parameters() if p.requires_grad}
     checkpoint_parameters = {
         k: p for k, p in model.named_parameters() if k in trainable or k in inherited
@@ -250,6 +286,18 @@ def run(args):
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
             **(
+                {
+                    "subtype_source_sha256": file_sha256(args.subtype_csv),
+                    "known_subtype_positives": int(
+                        (
+                            subtype_mask & (y_train[:, TYPES.index("misleading_presentation")] == 1)
+                        ).sum()
+                    ),
+                }
+                if args.aux_subtype
+                else {}
+            ),
+            **(
                 {"initialize_sha256": file_sha256(args.initialize_from)}
                 if args.initialize_from
                 else {}
@@ -285,8 +333,21 @@ def run(args):
                 loss = loss.mean()
                 if args.aux_tc:
                     loss = loss + args.aux_tc * nn.functional.cross_entropy(
-                        prediction[:, len(TYPES) :], tc_target[idx], weight=tc_weights
+                        prediction[:, len(TYPES) : len(TYPES) + 3],
+                        tc_target[idx],
+                        weight=tc_weights,
                     )
+                if args.aux_subtype:
+                    valid = subtype_mask[idx]
+                    per_label = nn.functional.binary_cross_entropy_with_logits(
+                        prediction[:, -3:],
+                        subtype_y[idx],
+                        pos_weight=subtype_weights,
+                        reduction="none",
+                    )
+                    loss = loss + args.aux_subtype * (
+                        per_label.mean(1) * valid
+                    ).sum() / valid.sum().clamp_min(1)
             if not torch.isfinite(loss):
                 raise RuntimeError("Nonfinite training loss")
             scaler.scale(loss).backward()
@@ -361,6 +422,8 @@ if __name__ == "__main__":
     p.add_argument("--initialize-from", type=Path)
     p.add_argument("--focus-body", action="store_true")
     p.add_argument("--aux-tc", type=float, default=0.0)
+    p.add_argument("--aux-subtype", type=float, default=0.0)
+    p.add_argument("--subtype-csv", type=Path)
     p.add_argument("--text-cache", type=Path)
     p.add_argument("--image-cache", type=Path)
     p.add_argument("--phobert", type=Path)
@@ -370,6 +433,8 @@ if __name__ == "__main__":
     args = p.parse_args()
     if args.phobert and (not args.phobert_revision or not args.word_segmenter):
         p.error("PhoBERT requires a model revision and a Vietnamese word segmenter")
+    if args.aux_subtype and not args.subtype_csv:
+        p.error("Subtype supervision requires --subtype-csv")
     if args.image_cache and not args.text_cache:
         p.error("Image fusion requires --text-cache and --image-cache")
     if not (
@@ -381,6 +446,7 @@ if __name__ == "__main__":
         and args.negative_gamma >= 0
         and args.misleading_hard_negative >= 1
         and args.aux_tc >= 0
+        and args.aux_subtype >= 0
     ):
         p.error("Invalid training arguments")
     run(args)
