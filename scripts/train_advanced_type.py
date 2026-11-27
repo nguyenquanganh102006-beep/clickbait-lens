@@ -22,7 +22,12 @@ from src.common.runtime import (
     seed_everything,
     write_json,
 )
-from src.type_classification.advanced import AdvancedTypeModel, EXPERIMENTS, conditional_graph
+from src.type_classification.advanced import (
+    AdvancedTypeModel,
+    EXPERIMENTS,
+    IMAGE_MODALITIES,
+    conditional_graph,
+)
 from src.type_classification.features import load_features
 
 
@@ -207,7 +212,7 @@ def fit(args, experiment, train, valid, ids, graph):
         "fixed_0_5": metrics(best_output, valid, [0.5] * 5, 0.5),
         "tuned_on_validation": metrics(best_output, valid, type_t, det_t),
     }
-    if EXPERIMENTS[experiment][0] == "multimodal":
+    if EXPERIMENTS[experiment][0] in IMAGE_MODALITIES:
         load_checkpoint(
             checkpoint,
             model,
@@ -298,7 +303,10 @@ def main():
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("Epochs and batch size must be positive")
-    if any(EXPERIMENTS[e][0] == "multimodal" for e in args.experiments) and not args.image_cache:
+    if (
+        any(EXPERIMENTS[e][0] in IMAGE_MODALITIES for e in args.experiments)
+        and not args.image_cache
+    ):
         parser.error("Multimodal experiments require --image-cache")
     validate(args.dataset_root)
     torch.set_num_threads(4)

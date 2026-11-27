@@ -1,0 +1,169 @@
+"""Evaluate an explicitly frozen shortlist using the verified human-gold overlay."""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import torch
+
+from scripts.train_advanced_type import metrics, predict
+from src.common.contracts import TYPES
+from src.common.dataset import ClickbaitDataset, file_sha256
+from src.common.runtime import load_checkpoint, write_json
+from src.type_classification.advanced import AdvancedTypeModel, IMAGE_MODALITIES, EXPERIMENTS
+from src.type_classification.features import cache_features, load_features
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset-root", type=Path, required=True)
+    parser.add_argument("--gold-csv", type=Path, required=True)
+    parser.add_argument("--frozen", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+    if not args.gold_csv.is_file() or not args.gold_csv.with_suffix(".receipt.json").is_file():
+        parser.error("Gold evaluation requires a completed human-reviewed CSV and its receipt")
+    gold = ClickbaitDataset(args.dataset_root, "test", gold_csv=args.gold_csv)
+    freeze = json.loads(args.frozen.read_text(encoding="utf-8"))
+    split_hash = file_sha256(args.dataset_root / "split_assignments.csv")
+    schema_hash = file_sha256(args.dataset_root / "label_schema.json")
+    if freeze["split_sha256"] != split_hash or freeze["schema_sha256"] != schema_hash:
+        raise ValueError("Frozen shortlist belongs to a different release")
+    output = args.output.resolve()
+    if output.exists():
+        raise FileExistsError(output)
+    runs = freeze["runs"]
+    if not runs or len({r["run_id"] for r in runs}) != len(runs):
+        raise ValueError("Frozen shortlist must contain distinct runs")
+    for run in runs:
+        for field in ("checkpoint", "thresholds", "config"):
+            if file_sha256(ROOT / run[field]) != run[field + "_sha256"]:
+                raise ValueError(f"Frozen {field} changed: {run['run_id']}")
+    device = torch.device(args.device)
+    text_settings = freeze["text_settings"]
+    if any(v and v.get("limit") is not None for v in [text_settings, freeze["image_settings"]]):
+        raise ValueError("Pilot caches cannot define a gold benchmark")
+    image_needed = any(EXPERIMENTS[r["experiment"]][0] in IMAGE_MODALITIES for r in runs)
+    cache_root = ROOT / "data/local/type-cache"
+    text = cache_features(
+        args.dataset_root,
+        cache_root,
+        ("test",),
+        "text",
+        device,
+        32,
+        text_settings["chunks"],
+        text_settings["length"],
+    )
+    image = (
+        cache_features(
+            args.dataset_root,
+            cache_root,
+            ("test",),
+            "image",
+            device,
+            16,
+            text_settings["chunks"],
+            text_settings["length"],
+        )
+        if image_needed
+        else None
+    )
+    for cache, expected in [(text, text_settings), (image, freeze["image_settings"])]:
+        if cache and json.loads((cache / "settings.json").read_text()) != expected:
+            raise ValueError("Test encoder/preprocessing differs from frozen train cache")
+    ids, data = load_features(args.dataset_root, "test", text, image)
+    if ids != [row["article_id"] for row in gold.rows]:
+        raise ValueError("Gold overlay and test embeddings are not aligned")
+    data["types"] = torch.tensor(
+        [[int(row["type_" + t]) for t in TYPES] for row in gold.rows], dtype=torch.float32
+    )
+    data["detection"] = torch.tensor(
+        [int(row["clickbait_label"]) for row in gold.rows], dtype=torch.float32
+    )
+    if not torch.all((data["types"] == 0) | (data["types"] == 1)) or not torch.equal(
+        data["types"].amax(1), data["detection"]
+    ):
+        raise ValueError("Gold Type/Detection labels do not satisfy the dataset schema")
+    output.mkdir(parents=True)
+    results = []
+    for run in runs:
+        model = AdvancedTypeModel(
+            run["experiment"],
+            data["title"].shape[-1],
+            data["image"].shape[-1] if image else 0,
+            data["content"].shape[1],
+            torch.zeros(5, 5),
+        )
+        load_checkpoint(
+            ROOT / run["checkpoint"],
+            model,
+            expected_split_sha256=split_hash,
+            expected_schema_sha256=schema_hash,
+        )
+        result = predict(model.to(device), data, 256, device)
+        threshold = json.loads((ROOT / run["thresholds"]).read_text(encoding="utf-8"))
+        if threshold["selected_on"] != "validation":
+            raise ValueError("Expected thresholds locked on validation")
+        tuned = [threshold["types"][t] for t in TYPES]
+        scored = {
+            "run_id": run["run_id"],
+            "experiment": run["experiment"],
+            "seed": run["seed"],
+            "fixed_0_5": metrics(result, data, [0.5] * len(TYPES), 0.5),
+            "validation_thresholds": metrics(result, data, tuned, threshold["detection"] or 0.5),
+        }
+        results.append(scored)
+        with (output / (run["run_id"] + ".jsonl")).open("x", encoding="utf-8") as stream:
+            for i, aid in enumerate(ids):
+                stream.write(
+                    json.dumps(
+                        {
+                            "article_id": aid,
+                            "seed": run["seed"],
+                            "split": "test",
+                            "label_origin": "human_gold",
+                            "logits": {k: v[i].tolist() for k, v in result.items()},
+                            "probabilities": {
+                                k: v[i].sigmoid().tolist() for k, v in result.items()
+                            },
+                            "targets": {k: data[k][i].tolist() for k in result},
+                            "thresholds": threshold,
+                            "predicted_types": [
+                                int(p >= cut)
+                                for p, cut in zip(result["types"][i].sigmoid().tolist(), tuned)
+                            ],
+                            "predicted_detection": (
+                                int(
+                                    result["detection"][i].sigmoid().item()
+                                    >= (threshold["detection"] or 0.5)
+                                )
+                                if "detection" in result
+                                else None
+                            ),
+                            "masks": {k: torch.ones_like(data[k][i]).tolist() for k in result},
+                            "source": gold.rows[i]["source"],
+                        },
+                        allow_nan=False,
+                    )
+                    + "\n"
+                )
+    write_json(
+        output / "metrics.json",
+        {
+            "split": "test",
+            "label_origin": "human_gold",
+            "n": len(ids),
+            "frozen_sha256": file_sha256(args.frozen),
+            "gold_sha256": file_sha256(args.gold_csv),
+            "runs": results,
+        },
+    )
+
+
+if __name__ == "__main__":
+    main()

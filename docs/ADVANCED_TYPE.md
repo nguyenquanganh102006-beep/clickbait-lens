@@ -16,3 +16,18 @@ Checkpoint được chọn bằng macro-F1 validation ở ngưỡng 0.5. Sau đ�
 Nhãn đánh giá hiện là pseudo-label. Lượt này chỉ trích đặc trưng của train và validation. Test chính thức cần gold đã xác minh và một cấu hình đóng băng sau khi chọn trên validation.
 
 Muốn chạy thêm seed trên cache đã có, truyền `--seed 123` hoặc `--seed 2026` cho `scripts/train_advanced_type.py` cùng đường dẫn cache và danh sách experiment. Chọn cấu hình sau lượt screening trước khi chạy xác nhận nhiều seed, ablation ảnh hoặc fine-tuning.
+
+## Tổng hợp kết quả và chạy gold
+
+- `scripts/audit_advanced_type.py` nhận `--dataset-root` và `--eda-root`. Script dùng lại bằng chứng gần trùng và kiểm tra các cặp theo split hiện tại.
+- `scripts/report_advanced_type.py --dataset-root <snapshot> --freeze` tổng hợp full validation theo số epoch và seed. Chỉ tạo shortlist khi đủ các đối chứng ba seed. Shortlist ghi SHA-256 của checkpoint, ngưỡng và config.
+- `scripts/plot_advanced_type.py` cần Matplotlib. Script xuất heatmap, biểu đồ macro-F1 và learning curves từ artifact đã lưu.
+- `scripts/benchmark_advanced_type.py --dataset-root <snapshot> --frozen <shortlist.json> --output <latency.json>` đo latency trên một batch validation.
+
+Sau khi hai người duyệt độc lập và nhóm phân xử bất đồng, dùng CSV gold đã xuất kèm receipt:
+
+```powershell
+python scripts/evaluate_advanced_type_gold.py --dataset-root <snapshot> --gold-csv <gold_test_v1.csv> --frozen results/advanced-type-final/frozen_shortlist.json --output results/advanced-type-gold
+```
+
+Đánh giá gold giữ nguyên checkpoint, cấu hình encoder và ngưỡng validation. Dự đoán test được lưu theo ID, nguồn báo, seed và nguồn nhãn. Cần tạo phiên bản thí nghiệm mới nếu thay shortlist sau khi mở gold.

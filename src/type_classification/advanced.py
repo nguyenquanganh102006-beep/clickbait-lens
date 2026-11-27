@@ -16,7 +16,20 @@ EXPERIMENTS = {
     "T3.4b": ("multimodal", "attention", 0, 0),
     "T3.5": ("multimodal", "attention", 0.5, 0),
     "T3.6": ("multimodal", "attention", 0.5, 0.5),
+    "A4": ("text", "self-attention", 0, 0),
+    "B0": ("image", "mlp", 0, 0),
+    "B1": ("title-image", "mlp", 0, 0),
+    "B2": ("content-image", "mlp", 0, 0),
+    "B4": ("multimodal", "gated", 0, 0),
+    "B6": ("multimodal", "dependency", 0, 0),
+    "C1": ("multimodal", "attention", 0.25, 0),
+    "C3": ("multimodal", "attention", 1.0, 0),
 }
+for weight in (0.25, 0.5, 1.0):
+    for logic in (0.1, 0.5, 1.0):
+        EXPERIMENTS[f"logic-{weight:g}-{logic:g}"] = ("multimodal", "attention", weight, logic)
+
+IMAGE_MODALITIES = {"multimodal", "image", "title-image", "content-image"}
 
 
 def conditional_graph(labels):
@@ -38,10 +51,19 @@ class AdvancedTypeModel(nn.Module):
             if self.modality == "multimodal" and self.architecture != "mlp"
             else None
         )
-        if self.architecture == "mlp":
-            dim = text_dim * (1 if self.modality in ("title", "content") else 2)
-            if self.modality == "multimodal":
+        if self.architecture in ("mlp", "gated"):
+            text_inputs = (
+                0
+                if self.modality == "image"
+                else 2 if self.modality in ("text", "multimodal") else 1
+            )
+            dim = text_dim * text_inputs
+            if self.modality in IMAGE_MODALITIES:
                 dim += image_dim
+            if self.architecture == "gated":
+                self.text_gate_proj = nn.Linear(text_dim, hidden)
+                self.gate = nn.Linear(hidden, 1)
+                dim = hidden
             self.classifier = nn.Sequential(
                 nn.Linear(dim, hidden),
                 nn.LayerNorm(hidden),
@@ -61,20 +83,41 @@ class AdvancedTypeModel(nn.Module):
             if self.architecture == "dependency":
                 self.register_buffer("graph", graph)
                 self.dependency = nn.Linear(hidden, hidden, bias=False)
+            if self.architecture == "self-attention":
+                self.label_attention = nn.MultiheadAttention(
+                    hidden, 4, dropout=0.2, batch_first=True
+                )
         self.detection = DetectionHead(hidden) if self.lambda_det else None
 
     def forward(self, batch):
         title, body = batch["title"].float(), batch["content"].float()
         keep = batch["content_mask"]
         use_image = self.modality == "multimodal"
+        if self.architecture == "gated":
+            pooled = (body * keep.unsqueeze(-1)).sum(1) / keep.sum(1, keepdim=True).clamp_min(1)
+            tokens = torch.stack(
+                [
+                    self.text_gate_proj(title),
+                    self.text_gate_proj(pooled),
+                    self.image_proj(batch["image"].float()),
+                ],
+                dim=1,
+            )
+            mask = torch.stack(
+                [torch.ones_like(keep[:, 0]), keep.any(1), batch["image_mask"]], dim=1
+            )
+            weight = self.gate(tokens).squeeze(-1).masked_fill(~mask, -torch.inf).softmax(1)
+            return {"types": self.classifier((tokens * weight.unsqueeze(-1)).sum(1))}
         if self.architecture == "mlp":
             pooled = (body * keep.unsqueeze(-1)).sum(1) / keep.sum(1, keepdim=True).clamp_min(1)
             parts = (
                 [title]
-                if self.modality == "title"
-                else [pooled] if self.modality == "content" else [title, pooled]
+                if self.modality in ("title", "title-image")
+                else [pooled] if self.modality in ("content", "content-image") else [title, pooled]
             )
-            if use_image:
+            if self.modality == "image":
+                parts = []
+            if self.modality in IMAGE_MODALITIES:
                 parts.append(batch["image"].float() * batch["image_mask"][:, None])
             return {"types": self.classifier(torch.cat(parts, dim=-1))}
         tokens = self.text_proj(torch.cat([title[:, None], body], dim=1))
@@ -90,6 +133,11 @@ class AdvancedTypeModel(nn.Module):
         representation = self.norm(attended + queries)
         if self.architecture == "dependency":
             representation = representation + self.graph @ self.dependency(representation)
+        if self.architecture == "self-attention":
+            attended, _ = self.label_attention(
+                representation, representation, representation, need_weights=False
+            )
+            representation = representation + attended
         output = {"types": (representation * self.weights).sum(-1) + self.bias}
         if self.detection is not None:
             output["detection"] = self.detection(representation.mean(1))
