@@ -95,6 +95,44 @@ def subtype_targets(root, source, train):
     return torch.tensor(targets, dtype=torch.float32), torch.tensor(masks, dtype=torch.bool)
 
 
+def vote_targets(root, source, train, canonical, weight):
+    source_hash = file_sha256(source)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if source_hash != manifest["source_sha256"]:
+        raise ValueError("Votes must come from the original source snapshot")
+    positions = {row["article_id"]: i for i, row in enumerate(train)}
+    soft = canonical.clone()
+    paired_rows = 0
+    for row in read_csv(source):
+        index = positions.get(row["article_id"])
+        if index is None:
+            continue
+        ballots = {}
+        for entry in json.loads(row["annotation_passes_json"] or "[]") or []:
+            phase = entry.get("phase")
+            if phase not in {"primary", "blind_review"}:
+                continue
+            types = (entry.get("output") or {}).get("types", {})
+            values = [types.get(label, {}).get("label") for label in TYPES]
+            if all(value in (0, 1) for value in values):
+                if phase in ballots:
+                    raise ValueError("Duplicate vote phase for training article")
+                ballots[phase] = values
+        if len(ballots) == 2:
+            votes = torch.tensor(list(ballots.values()), dtype=canonical.dtype)
+            disputed = votes[0] != votes[1]
+            soft[index, disputed] = (1 - weight) * canonical[index, disputed] + weight * 0.5
+            paired_rows += 1
+    changed = (soft != canonical).sum(0).tolist()
+    if not any(changed):
+        raise ValueError("No disagreements between paired training votes")
+    return soft, {
+        "vote_source_sha256": source_hash,
+        "paired_vote_rows": paired_rows,
+        "softened_targets": dict(zip(TYPES, changed)),
+    }
+
+
 def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True):
     titles = [r["title"] for r in rows]
     bodies = [body_text(r, focus) for r in rows]
@@ -140,6 +178,11 @@ def run(args):
     y_train = torch.tensor(
         [[int(r[f"type_{t}"]) for t in TYPES] for r in train], dtype=torch.float32
     )
+    soft_targets, vote_report = y_train, {}
+    if args.vote_source:
+        soft_targets, vote_report = vote_targets(
+            args.dataset_root, args.vote_source, train, y_train, args.vote_weight
+        )
     y_valid = np.array([[int(r[f"type_{t}"]) for t in TYPES] for r in valid], dtype=bool)
     model_id = BAMIBERT_MODEL if args.bamibert else TEXT_MODEL
     backbone, revision = TEXT_MODEL, TEXT_REVISION
@@ -190,6 +233,7 @@ def run(args):
         temporary.replace(cache)
     device = torch.device(args.device)
     tx, tm, y_train = tx.to(device), tm.to(device), y_train.to(device)
+    soft_targets = soft_targets.to(device) if args.vote_source else y_train
     vx, vm = vx.to(device), vm.to(device)
     ti, vi, image_dim = None, None, 0
     if args.image_cache:
@@ -219,6 +263,7 @@ def run(args):
         expected = {
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
+            **vote_report,
             "revision": revision or args.phobert_revision,
             "length": args.length,
             "focus_body": args.focus_body,
@@ -330,7 +375,7 @@ def run(args):
             with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
                 prediction = model(tx[idx], tm[idx], ti[idx] if ti is not None else None)
                 logits = prediction[:, : len(TYPES)]
-                loss = loss_fn(logits, y_train[idx])
+                loss = loss_fn(logits, soft_targets[idx])
                 if args.negative_gamma:
                     focus = torch.where(
                         y_train[idx].bool(),
@@ -438,6 +483,8 @@ if __name__ == "__main__":
     p.add_argument("--aux-tc", type=float, default=0.0)
     p.add_argument("--aux-subtype", type=float, default=0.0)
     p.add_argument("--subtype-csv", type=Path)
+    p.add_argument("--vote-source", type=Path)
+    p.add_argument("--vote-weight", type=float, default=0.35)
     p.add_argument("--text-cache", type=Path)
     p.add_argument("--image-cache", type=Path)
     encoder = p.add_mutually_exclusive_group()
@@ -463,6 +510,7 @@ if __name__ == "__main__":
         and args.misleading_hard_negative >= 1
         and args.aux_tc >= 0
         and args.aux_subtype >= 0
+        and 0 < args.vote_weight <= 1
     ):
         p.error("Invalid training arguments")
     run(args)

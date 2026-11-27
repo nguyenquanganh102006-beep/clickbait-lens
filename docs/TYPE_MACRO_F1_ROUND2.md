@@ -37,3 +37,5 @@ Thử một cấu hình BamiBERT + SigLIP với đầu văn bản 384 token, t�
 python -c "from huggingface_hub import snapshot_download; snapshot_download('Qualcomm-AI-Research/BamiBERT', revision='57bc1340debbe4e348ec549047a763caebe4a977', local_dir='data/local/bamibert-57bc134', allow_patterns=['*.json','model.safetensors'])"
 python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-bamibert-image-s42 --bamibert --length 384 --layers 6 --batch-size 12 --epochs 3 --text-cache data/local/type-cache/text-83a33f2b92f6ce93 --image-cache data/local/type-cache/image-cec2ede12190eccd
 ```
+
+Thử giữ nguyên PhoBERT + SigLIP và dùng `--vote-source ../../data_pr/labels/data_ready_28042.csv --vote-weight 0.35`. Trộn 35% về 0,5 cho từng nhãn train mà phiếu đầu và phiếu rà soát mù bất đồng. Trọng số lớp vẫn tính từ nhãn train gốc. Các lượt phân xử được phản ánh qua nhãn gốc. So trên cùng validation selection với checkpoint và ngưỡng chọn từ calibration.
