@@ -71,6 +71,7 @@ def train_mlp(
     epochs,
     hierarchical=False,
     sample_weight=None,
+    soft_f1_weight=0.0,
 ):
     torch.manual_seed(seed)
     network = nn.Sequential(
@@ -103,6 +104,16 @@ def train_mlp(
                 else:
                     weight = sample_weight[idx]
                     loss = (raw * weight).sum() / weight.sum()
+            if soft_f1_weight:
+                truth = target[idx]
+                prob = output[:, : len(TYPES)].sigmoid()
+                supported = truth.sum(0) > 0
+                numerator = 2 * (truth * prob).sum(0)
+                denominator = truth.sum(0) + prob.sum(0)
+                per_type = 1 - numerator / denominator.clamp_min(1e-6)
+                loss = loss + soft_f1_weight * (
+                    per_type * supported
+                ).sum() / supported.sum().clamp_min(1)
             loss.backward()
             optimizer.step()
         network.eval()
@@ -238,6 +249,8 @@ def run(args):
     x_valid = embeddings(val_data, args.interaction).to(device)
     target = train_data["types"].to(device)
     prefix = "hierarchical" if args.hierarchical else "interaction" if args.interaction else "mlp"
+    if args.soft_f1_weight:
+        prefix = f"softf1-{args.soft_f1_weight:g}-{prefix}"
     sample_weight = None
     if args.source_weight:
         source_counts = Counter(row["source"] for row in train_rows)
@@ -249,7 +262,7 @@ def run(args):
         prefix = f"source-{args.source_weight:g}-{prefix}"
     for power in (
         (0.0, 0.5)
-        if (args.interaction or args.hierarchical or args.source_weight)
+        if (args.interaction or args.hierarchical or args.source_weight or args.soft_f1_weight)
         else (0.0, 0.5, 1.0)
     ):
         runs = []
@@ -267,6 +280,7 @@ def run(args):
                 args.epochs,
                 args.hierarchical,
                 sample_weight,
+                args.soft_f1_weight,
             )
             record(name, prob)
             runs.append(prob)
@@ -277,6 +291,7 @@ def run(args):
                     "positive_weight_power": power,
                     "hierarchical": args.hierarchical,
                     "source_weight": args.source_weight,
+                    "soft_f1_weight": args.soft_f1_weight,
                     "best_epoch": epoch,
                     "thresholds": results[-1]["thresholds"],
                 },
@@ -351,9 +366,12 @@ if __name__ == "__main__":
     parser.add_argument("--interaction", action="store_true")
     parser.add_argument("--hierarchical", action="store_true")
     parser.add_argument("--source-weight", type=float, default=0)
+    parser.add_argument("--soft-f1-weight", type=float, default=0)
     parser.add_argument("--reuse-lexical", type=Path)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
     if not 0 <= args.source_weight <= 1 or (args.source_weight and args.hierarchical):
         parser.error("Source weighting must be within [0, 1] and is only available for flat Type")
+    if not 0 <= args.soft_f1_weight <= 1 or (args.soft_f1_weight and args.hierarchical):
+        parser.error("Soft F1 weight must be within [0, 1] and is only available for flat Type")
     run(args)
