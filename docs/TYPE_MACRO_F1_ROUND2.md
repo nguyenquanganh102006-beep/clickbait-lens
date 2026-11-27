@@ -39,3 +39,5 @@ python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --outp
 ```
 
 Thử giữ nguyên PhoBERT + SigLIP và dùng `--vote-source ../../data_pr/labels/data_ready_28042.csv --vote-weight 0.35`. Trộn 35% về 0,5 cho từng nhãn train mà phiếu đầu và phiếu rà soát mù bất đồng. Trọng số lớp vẫn tính từ nhãn train gốc. Các lượt phân xử được phản ánh qua nhãn gốc. So trên cùng validation selection với checkpoint và ngưỡng chọn từ calibration.
+
+Thử tăng khả năng học từ phần thân bài qua `--evidence-source ../../data_pr/labels/data_ready_28042.csv`. Với một bài train có dẫn chứng là trích đoạn khớp văn bản mà cửa sổ thông thường bỏ qua, 35% lần gặp bài đó sẽ thay cửa sổ nội dung bằng một đoạn quanh dẫn chứng. Ưu tiên nhãn hiếm khi có nhiều dẫn chứng. Giữ bốn epoch, seed 42, ảnh, đầu vào validation và mọi siêu tham số chính của PhoBERT + SigLIP. Giữ nhãn cứng để đo riêng thay đổi đầu vào train.

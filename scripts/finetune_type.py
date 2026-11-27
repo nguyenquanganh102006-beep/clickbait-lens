@@ -133,6 +133,47 @@ def vote_targets(root, source, train, canonical, weight):
     }
 
 
+def evidence_views(root, source, train, focus):
+    source_hash = file_sha256(source)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if source_hash != manifest["source_sha256"]:
+        raise ValueError("Evidence must come from the original source snapshot")
+    positions = {row["article_id"]: i for i, row in enumerate(train)}
+    indexes, views = [], []
+    for source_row in read_csv(source):
+        index = positions.get(source_row["article_id"])
+        if index is None:
+            continue
+        row = train[index]
+        positive = [label for label in reversed(TYPES) if row[f"type_{label}"] == "1"]
+        if not positive:
+            continue
+        evidence = json.loads(source_row["type_evidence"] or "{}") or {}
+        content = " ".join(row["content"].split())
+        original = body_text(row, focus).casefold()
+        for label in positive:
+            entry = evidence.get(label, {}) or {}
+            span = " ".join((entry.get("content_span") or "").split())
+            if len(span.split()) < 4 or span.casefold() in original:
+                continue
+            pattern = r"(?<!\S)" + re.escape(span) + r"(?!\S)"
+            match = re.search(pattern, content, flags=re.IGNORECASE)
+            if match is None:
+                continue
+            left = content[: match.start()].split()
+            right = content[match.end() :].split()
+            if len(left) < 40:
+                continue
+            matched_words = match.group().split()
+            context = " ".join((left[-15:] + matched_words + right[:35])[:120])
+            indexes.append(index)
+            views.append({**row, "content": context})
+            break
+    if not views:
+        raise ValueError("No grounded evidence outside the original training views")
+    return indexes, views, source_hash
+
+
 def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True):
     titles = [r["title"] for r in rows]
     bodies = [body_text(r, focus) for r in rows]
@@ -235,6 +276,17 @@ def run(args):
     tx, tm, y_train = tx.to(device), tm.to(device), y_train.to(device)
     soft_targets = soft_targets.to(device) if args.vote_source else y_train
     vx, vm = vx.to(device), vm.to(device)
+    evidence_report = {}
+    if args.evidence_source:
+        evidence_indexes, views, source_hash = evidence_views(
+            args.dataset_root, args.evidence_source, train, args.focus_body
+        )
+        ex, em = encode(views, tokenizer, args.length, segment, query_prefix=not args.bamibert)
+        ex, em = ex.to(device), em.to(device)
+        view_index = torch.full((len(train),), -1, dtype=torch.long, device=device)
+        view_index[evidence_indexes] = torch.arange(len(views), device=device)
+        evidence_generator = torch.Generator(device=device).manual_seed(args.seed + 1)
+        evidence_report = {"evidence_source_sha256": source_hash, "evidence_views": len(views)}
     ti, vi, image_dim = None, None, 0
     if args.image_cache:
         vectors = []
@@ -344,6 +396,7 @@ def run(args):
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
             **vote_report,
+            **evidence_report,
             **(
                 {
                     "subtype_source_sha256": file_sha256(args.subtype_csv),
@@ -372,8 +425,16 @@ def run(args):
             torch.randperm(len(train), device=device).split(args.batch_size), 1
         ):
             opt.zero_grad(set_to_none=True)
+            x, mask = tx[idx], tm[idx]
+            if args.evidence_source:
+                view = view_index[idx]
+                replace = (view >= 0) & (
+                    torch.rand(len(idx), device=device, generator=evidence_generator) < 0.35
+                )
+                x[replace] = ex[view[replace]]
+                mask[replace] = em[view[replace]]
             with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
-                prediction = model(tx[idx], tm[idx], ti[idx] if ti is not None else None)
+                prediction = model(x, mask, ti[idx] if ti is not None else None)
                 logits = prediction[:, : len(TYPES)]
                 loss = loss_fn(logits, soft_targets[idx])
                 if args.negative_gamma:
@@ -485,6 +546,7 @@ if __name__ == "__main__":
     p.add_argument("--subtype-csv", type=Path)
     p.add_argument("--vote-source", type=Path)
     p.add_argument("--vote-weight", type=float, default=0.35)
+    p.add_argument("--evidence-source", type=Path)
     p.add_argument("--text-cache", type=Path)
     p.add_argument("--image-cache", type=Path)
     encoder = p.add_mutually_exclusive_group()
