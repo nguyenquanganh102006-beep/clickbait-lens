@@ -1,9 +1,12 @@
 """Evaluate an explicitly frozen shortlist using the verified human-gold overlay."""
 
 import argparse
+from collections import defaultdict
 import json
 from pathlib import Path
+from statistics import mean, stdev
 import sys
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -89,33 +92,85 @@ def main():
         data["types"].amax(1), data["detection"]
     ):
         raise ValueError("Gold Type/Detection labels do not satisfy the dataset schema")
-    output.mkdir(parents=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".gold-eval-", dir=output.parent) as temp:
+        staged = Path(temp) / "results"
+        staged.mkdir()
+        results = score_shortlist(
+            freeze, ids, gold.rows, data, device, staged, "test", "human_gold"
+        )
+        write_json(
+            staged / "metrics.json",
+            {
+                "split": "test",
+                "label_origin": "human_gold",
+                "n": len(ids),
+                "frozen_sha256": file_sha256(args.frozen),
+                "gold_sha256": file_sha256(args.gold_csv),
+                "runs": results,
+                "across_seeds": summarize_seeds(results),
+            },
+        )
+        if output.exists():
+            raise FileExistsError(output)
+        staged.rename(output)
+
+
+def summarize_seeds(results):
+    grouped = defaultdict(list)
+    for result in results:
+        grouped[result["experiment"]].append(result)
+    summary = {}
+    for experiment, runs in grouped.items():
+        summary[experiment] = {"seeds": [run["seed"] for run in runs]}
+        for setting in ("fixed_0_5", "validation_thresholds"):
+            entries = [run[setting] for run in runs]
+            summary[experiment][setting] = {}
+            for metric in entries[0]:
+                if metric == "per_label":
+                    continue
+                values = [entry[metric] for entry in entries if entry[metric] is not None]
+                summary[experiment][setting][metric] = {
+                    "mean": mean(values) if values else None,
+                    "sample_sd": stdev(values) if len(values) > 1 else None,
+                    "n_seeds": len(values),
+                }
+    return summary
+
+
+def score_shortlist(freeze, ids, rows, data, device, output, split, label_origin):
+    """Score aligned rows with frozen weights and thresholds from validation."""
+    if ids != [row["article_id"] for row in rows]:
+        raise ValueError("Prediction rows must match embedding IDs in order")
     results = []
-    for run in runs:
+    for run in freeze["runs"]:
         model = AdvancedTypeModel(
             run["experiment"],
             data["title"].shape[-1],
-            data["image"].shape[-1] if image else 0,
+            data["image"].shape[-1] if "image" in data else 0,
             data["content"].shape[1],
             torch.zeros(5, 5),
         )
         load_checkpoint(
             ROOT / run["checkpoint"],
             model,
-            expected_split_sha256=split_hash,
-            expected_schema_sha256=schema_hash,
+            expected_split_sha256=freeze["split_sha256"],
+            expected_schema_sha256=freeze["schema_sha256"],
         )
         result = predict(model.to(device), data, 256, device)
         threshold = json.loads((ROOT / run["thresholds"]).read_text(encoding="utf-8"))
         if threshold["selected_on"] != "validation":
             raise ValueError("Expected thresholds locked on validation")
         tuned = [threshold["types"][t] for t in TYPES]
+        det_threshold = threshold["detection"]
+        if det_threshold is None:
+            det_threshold = 0.5
         scored = {
             "run_id": run["run_id"],
             "experiment": run["experiment"],
             "seed": run["seed"],
             "fixed_0_5": metrics(result, data, [0.5] * len(TYPES), 0.5),
-            "validation_thresholds": metrics(result, data, tuned, threshold["detection"] or 0.5),
+            "validation_thresholds": metrics(result, data, tuned, det_threshold),
         }
         results.append(scored)
         with (output / (run["run_id"] + ".jsonl")).open("x", encoding="utf-8") as stream:
@@ -125,8 +180,8 @@ def main():
                         {
                             "article_id": aid,
                             "seed": run["seed"],
-                            "split": "test",
-                            "label_origin": "human_gold",
+                            "split": split,
+                            "label_origin": label_origin,
                             "logits": {k: v[i].tolist() for k, v in result.items()},
                             "probabilities": {
                                 k: v[i].sigmoid().tolist() for k, v in result.items()
@@ -138,31 +193,18 @@ def main():
                                 for p, cut in zip(result["types"][i].sigmoid().tolist(), tuned)
                             ],
                             "predicted_detection": (
-                                int(
-                                    result["detection"][i].sigmoid().item()
-                                    >= (threshold["detection"] or 0.5)
-                                )
+                                int(result["detection"][i].sigmoid().item() >= det_threshold)
                                 if "detection" in result
                                 else None
                             ),
                             "masks": {k: torch.ones_like(data[k][i]).tolist() for k in result},
-                            "source": gold.rows[i]["source"],
+                            "source": rows[i]["source"],
                         },
                         allow_nan=False,
                     )
                     + "\n"
                 )
-    write_json(
-        output / "metrics.json",
-        {
-            "split": "test",
-            "label_origin": "human_gold",
-            "n": len(ids),
-            "frozen_sha256": file_sha256(args.frozen),
-            "gold_sha256": file_sha256(args.gold_csv),
-            "runs": results,
-        },
-    )
+    return results
 
 
 if __name__ == "__main__":
