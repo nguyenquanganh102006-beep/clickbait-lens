@@ -338,7 +338,7 @@ def run(args):
                         weight=tc_weights,
                     )
                 if args.aux_subtype:
-                    valid = subtype_mask[idx]
+                    batch_subtype_mask = subtype_mask[idx]
                     per_label = nn.functional.binary_cross_entropy_with_logits(
                         prediction[:, -3:],
                         subtype_y[idx],
@@ -346,8 +346,8 @@ def run(args):
                         reduction="none",
                     )
                     loss = loss + args.aux_subtype * (
-                        per_label.mean(1) * valid
-                    ).sum() / valid.sum().clamp_min(1)
+                        per_label.mean(1) * batch_subtype_mask
+                    ).sum() / batch_subtype_mask.sum().clamp_min(1)
             if not torch.isfinite(loss):
                 raise RuntimeError("Nonfinite training loss")
             scaler.scale(loss).backward()
