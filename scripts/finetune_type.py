@@ -263,7 +263,6 @@ def run(args):
         expected = {
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
-            **vote_report,
             "revision": revision or args.phobert_revision,
             "length": args.length,
             "focus_body": args.focus_body,
@@ -344,6 +343,7 @@ def run(args):
             "label_origin": "pseudo",
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
+            **vote_report,
             **(
                 {
                     "subtype_source_sha256": file_sha256(args.subtype_csv),
