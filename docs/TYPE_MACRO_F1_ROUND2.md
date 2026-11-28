@@ -50,3 +50,9 @@ Thử encoder mDeBERTa đã fine-tune MNLI và XNLI. Dùng 192 token, đoạn n�
 python -c "from huggingface_hub import snapshot_download; snapshot_download('MoritzLaurer/mDeBERTa-v3-base-mnli-xnli', revision='8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c', local_dir='data/local/mdeberta-nli-8adb042', allow_patterns=['*.json','spm.model','model.safetensors'])"
 python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-mdeberta-nli-s42 --epochs 3 --length 192 --batch-size 16 --layers 6 --lr 2e-5 --focus-body --nli-encoder
 ```
+
+Giữ nguyên checkpoint PhoBERT + SigLIP. Lấy thêm dự đoán từ 130 từ đầu và 130 từ cuối thân bài. So dự đoán một cửa sổ với trung bình hoặc cực đại của ba cửa sổ theo từng nhãn. Chọn cách tổng hợp và ngưỡng trên calibration. Cả ba cửa sổ dùng cùng tiêu đề và ảnh.
+
+```powershell
+python scripts/ablate_finetuned_type_images.py --run results/type-finetune-phobert-image-s42 --output results/type-phobert-body-windows-v1 --subtype-source ../../data_pr/labels/data_ready_28042.csv --body-windows
+```

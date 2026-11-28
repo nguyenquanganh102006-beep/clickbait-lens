@@ -1,8 +1,9 @@
-"""Measure the effect of image inputs with the model and thresholds frozen."""
+"""Compare visual inputs or body windows with a frozen PhoBERT checkpoint."""
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -12,10 +13,77 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import torch
 from scripts.analyze_type_errors import analyze
-from scripts.finetune_type import TypeEncoder
+from scripts.finetune_type import TypeEncoder, encode
+from scripts.optimize_type_macro import calibrate, f1_columns
 from src.common.contracts import TYPES
 from src.common.dataset import file_sha256, read_csv
-from src.type_classification.features import load_features
+from src.type_classification.features import dataset_rows, load_features
+
+
+def compare_body_windows(args, config, root, partition_path, partition, ids, original, predict):
+    import py_vncorenlp
+    from transformers import AutoTokenizer
+
+    rows = dataset_rows(root, "validation")
+    if ids != [row["article_id"] for row in rows]:
+        raise ValueError("Validation article order differs from the predictions")
+    segmenter = Path(config["word_segmenter"]).resolve()
+    if (segmenter / "revision.txt").read_text().strip() != config["word_segmenter_revision"]:
+        raise ValueError("Word segmenter revision has changed")
+    previous = Path.cwd()
+    try:
+        pipeline = py_vncorenlp.VnCoreNLP(
+            annotators=["wseg"], save_dir=str(segmenter), max_heap_size="-Xmx1g"
+        )
+    finally:
+        os.chdir(previous)
+    tokenizer = AutoTokenizer.from_pretrained(
+        config["phobert"], local_files_only=True, use_fast=False
+    )
+    scores = [original]
+    for name, window in (("lead", slice(0, 130)), ("tail", slice(-130, None))):
+        views = [
+            {"title": r["title"], "content": " ".join(r["content"].split()[window])} for r in rows
+        ]
+        input_ids, mask = encode(views, tokenizer, config["length"], pipeline.word_segment)
+        scores.append(predict(input_ids, mask))
+        print(f"Scored {name} windows", flush=True)
+    variants = {
+        "original": original,
+        "mean_windows": np.mean(scores, axis=0),
+        "max_windows": np.max(scores, axis=0),
+    }
+    labels = np.array([[int(row[f"type_{label}"]) for label in TYPES] for row in rows], dtype=bool)
+    cal = np.array([row["partition"] == "calibration" for row in partition])
+    candidates = {}
+    for name, values in variants.items():
+        cuts = calibrate(labels[cal], values[cal])
+        score = f1_columns(labels[cal], values[cal] >= cuts).mean()
+        candidates[name] = {"calibration_macro_f1": float(score), "thresholds": cuts.tolist()}
+    winner = max(candidates, key=lambda name: candidates[name]["calibration_macro_f1"])
+    args.output.mkdir(parents=True, exist_ok=False)
+    for name, values in variants.items():
+        result = candidates[name]
+        f1 = f1_columns(labels[~cal], values[~cal] >= result["thresholds"])
+        result.update(
+            selection_macro_f1=float(f1.mean()), selection_per_label=dict(zip(TYPES, f1.tolist()))
+        )
+        np.savez(args.output / f"{name}.npz", ids=ids, probabilities=values)
+    analyze(
+        root,
+        partition_path,
+        variants[winner],
+        np.asarray(candidates[winner]["thresholds"]),
+        args.output / "errors",
+        args.subtype_source,
+    )
+    report = {
+        "winner": winner,
+        "candidates": candidates,
+        "partition_sha256": config["partition_sha256"],
+    }
+    (args.output / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report), flush=True)
 
 
 def run(args):
@@ -67,7 +135,7 @@ def run(args):
     model.to(device).eval()
     batch_size = config["batch_size"] * 2
 
-    def predict(visual):
+    def predict(visual, input_ids=vx, input_mask=vm):
         all_scores = []
         with (
             torch.inference_mode(),
@@ -75,7 +143,9 @@ def run(args):
         ):
             for offset in range(0, len(ids), batch_size):
                 section = slice(offset, offset + batch_size)
-                logits = model(vx[section], vm[section], visual[section])[:, : len(TYPES)]
+                logits = model(input_ids[section], input_mask[section], visual[section])[
+                    :, : len(TYPES)
+                ]
                 all_scores.append(logits.float().sigmoid().cpu().numpy())
         return np.concatenate(all_scores)
 
@@ -87,6 +157,15 @@ def run(args):
         thresholds = np.asarray(metrics["thresholds"])
         if not np.array_equal(original >= thresholds, saved["probabilities"] >= thresholds):
             raise ValueError("Reloaded checkpoint does not reproduce published predictions")
+    if args.body_windows:
+
+        def predict_window(window_ids, window_mask):
+            return predict(images, window_ids.to(device), window_mask.to(device))
+
+        compare_body_windows(
+            args, config, root, partition_path, partition, ids, original, predict_window
+        )
+        return
     mode = np.arange(len(ids))
     selection = np.flatnonzero([row["partition"] == "selection" for row in partition])
     # Rotate a fixed randomized order by one position, so no selected row keeps its own image.
@@ -131,4 +210,5 @@ if __name__ == "__main__":
     for field in ("run", "output", "subtype-source"):
         parser.add_argument("--" + field, required=True, type=Path)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--body-windows", action="store_true")
     run(parser.parse_args())
