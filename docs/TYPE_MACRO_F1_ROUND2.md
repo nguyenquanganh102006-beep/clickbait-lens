@@ -86,3 +86,7 @@ python scripts/finalize_type_train_review.py --dataset-root ../../data_pr/datase
 ollama pull qwen3-vl:2b-instruct
 python scripts/pilot_type_qwen.py --dataset-root ../../data_pr/dataset_v1.0 --source ../../data_pr/labels/data_ready_28042.csv --partition results/type-macro-f1-opt-v1/validation_partition.csv --base results/type-vote-blend-v1 --output results/type-qwen-pilot-v1
 ```
+
+So lỗi theo từng ID bằng `compare_type_errors.py --partition <validation_partition.csv> --baseline <run> --candidate <run>`, thêm `--baseline-variant shared_weights` hoặc `--variant shared_weights` khi dùng ensemble. Khoảng chênh Macro-F1 lấy mẫu theo `leakage_group_id` với 2.000 lượt.
+
+Sau khi chọn cấu hình, khóa bằng `evaluate_finetuned_type.py freeze --dataset-root <dataset> --run <run> --output <freeze.json>` hoặc `--blend <rank_ensemble>`. Dùng `score --dataset-root <dataset> --frozen <freeze.json> --output <result>` cùng `--verify-validation` để kiểm tra tái lập, rồi dùng output mới với `--gold-csv <gold.csv>` hoặc `--allow-pseudo-test` theo phương án đã chốt. Lệnh `score` kiểm tra hash checkpoint, code và split, dùng đúng ngưỡng và phân bố tham chiếu đã khóa.
