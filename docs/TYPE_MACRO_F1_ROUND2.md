@@ -56,3 +56,11 @@ Giữ nguyên checkpoint PhoBERT + SigLIP. Lấy thêm dự đoán từ 130 từ
 ```powershell
 python scripts/ablate_finetuned_type_images.py --run results/type-finetune-phobert-image-s42 --output results/type-phobert-body-windows-v1 --subtype-source ../../data_pr/labels/data_ready_28042.csv --body-windows
 ```
+
+Thử thêm điểm entailment và contradiction của đầu NLI gốc vào dự đoán `misleading_presentation`. Dùng tiêu đề làm giả thuyết, thân bài làm tiền đề. So bản gốc với hồi quy logistic có `C` bằng 0,1, 1 hoặc 10 trong năm fold calibration theo `leakage_group_id`.
+
+```powershell
+python scripts/check_type_nli_signal.py --dataset-root ../../data_pr/dataset_v1.0 --partition results/type-macro-f1-opt-v1/validation_partition.csv --base results/type-vote-blend-v1 --output results/type-nli-signal-v1 --subtype-source ../../data_pr/labels/data_ready_28042.csv
+```
+
+Đối chứng loss trên PhoBERT + SigLIP bằng `--negative-gamma 1`. Giữ tham số, cache, seed và split của lượt `type-finetune-phobert-image-s42`. Loss giảm đóng góp của những mẫu âm đã được xếp điểm thấp cho từng nhãn.
