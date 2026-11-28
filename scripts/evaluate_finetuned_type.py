@@ -13,7 +13,13 @@ import numpy as np
 import torch
 from transformers import AutoTokenizer
 
-from scripts.finetune_type import TypeEncoder, encode, encode_passages, score_passages
+from scripts.finetune_type import (
+    TypeEncoder,
+    encode,
+    encode_passages,
+    passage_targets,
+    score_passages,
+)
 from scripts.optimize_type_macro import f1_columns
 from src.common.contracts import TYPES
 from src.common.dataset import ClickbaitDataset, file_sha256, read_csv, verify_release
@@ -96,7 +102,7 @@ def freeze(root, output, model_run, blend):
     )
 
 
-def predict(root, rows, member, device, split, tokenizer_cache):
+def predict(root, rows, member, device, split, tokenizer_cache, return_passages=False):
     run = Path(member["directory"])
     config = read_json(run / "config.json")
     backbone = Path(config["phobert"]).resolve()
@@ -136,8 +142,8 @@ def predict(root, rows, member, device, split, tokenizer_cache):
                 focus=config["focus_body"],
                 title_only=bool(config.get("title_only")),
             )
-        tokenizer_cache[key] = batch
-    ids, mask = tokenizer_cache[key]
+        tokenizer_cache[key] = (*batch, tokenizer, pipeline)
+    ids, mask, tokenizer, pipeline = tokenizer_cache[key]
     images = None
     if config.get("image_cache"):
         cache_ids, data = load_features(
@@ -162,7 +168,7 @@ def predict(root, rows, member, device, split, tokenizer_cache):
     ):
         raise ValueError("Saved weights do not fully specify this model architecture")
     model.to(device).eval()
-    parts = []
+    parts, passage_parts = [], []
     size = config["batch_size"] * 2
     with (
         torch.inference_mode(),
@@ -172,11 +178,69 @@ def predict(root, rows, member, device, split, tokenizer_cache):
             section = slice(offset, offset + size)
             x, m = ids[section].to(device), mask[section].to(device)
             if config.get("passage_source"):
-                scores, _ = score_passages(model, x, m)
+                scores, slots = score_passages(model, x, m)
+                if return_passages:
+                    passage_parts.append(slots.cpu().numpy())
             else:
                 scores = model(x, m, images[section].to(device) if images is not None else None)
             parts.append(scores[:, : len(TYPES)].float().sigmoid().cpu().numpy())
-    return np.concatenate(parts)
+    probabilities = np.concatenate(parts)
+    if return_passages:
+        return probabilities, np.concatenate(passage_parts), ids, mask, tokenizer, pipeline
+    return probabilities
+
+
+def audit_passages(args):
+    root = args.dataset_root
+    verify_release(root)
+    config = read_json(args.run / "config.json")
+    partition_path = Path(config["partition"])
+    if (
+        not config.get("passage_source")
+        or file_sha256(partition_path) != config["partition_sha256"]
+        or file_sha256(root / "split_assignments.csv") != config["split_sha256"]
+    ):
+        raise ValueError("Audit requires a passage model on the original partition")
+    dataset = ClickbaitDataset(root, "validation", verify_checksums=False)
+    rows = dataset.rows
+    ids = [r["article_id"] for r in rows]
+    partition = read_csv(partition_path)
+    if ids != [r["article_id"] for r in partition]:
+        raise ValueError("Validation and partition ID order differ")
+    probabilities, slots, tokens, mask, tokenizer, pipeline = predict(
+        root,
+        rows,
+        {"directory": str(args.run)},
+        torch.device(args.device),
+        "validation",
+        {},
+        return_passages=True,
+    )
+    with np.load(args.run / "validation.npz") as archive:
+        if ids != archive["ids"].tolist():
+            raise ValueError("Saved validation predictions use another ID order")
+        np.testing.assert_allclose(probabilities, archive["probabilities"], rtol=0.004, atol=0.0004)
+    refs, _ = passage_targets(
+        root, Path(config["passage_source"]), rows, tokens, tokenizer, pipeline.word_segment
+    )
+    refs = refs.numpy()
+    top = np.take_along_axis(refs, slots.argmax(1)[:, None, :], axis=1).squeeze(1)
+    coverage = refs.any(1)
+    chance = refs.sum(1) / mask.any(2).sum(1).numpy()[:, None]
+    report = {"partition_sha256": config["partition_sha256"], "by_partition": {}}
+    for part in ("calibration", "selection"):
+        keep = np.array([r["partition"] == part for r in partition])
+        report["by_partition"][part] = {
+            label: {
+                "with_retrieved_evidence": int(coverage[keep, j].sum()),
+                "model_top_passage_matches": int(top[keep, j].sum()),
+                "first_passage_matches": int(refs[keep, 0, j].sum()),
+                "uniform_passage_expected_matches": float(chance[keep, j].sum()),
+            }
+            for j, label in enumerate(TYPES)
+        }
+    write_new(args.output, report)
+    print(json.dumps(report), flush=True)
 
 
 def evaluate(args):
@@ -265,7 +329,8 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("freeze")
     run = commands.add_parser("score")
-    for command in (build, run):
+    audit = commands.add_parser("audit-passages")
+    for command in (build, run, audit):
         command.add_argument("--dataset-root", type=Path, required=True)
         command.add_argument("--output", type=Path, required=True)
     source = build.add_mutually_exclusive_group(required=True)
@@ -273,6 +338,8 @@ if __name__ == "__main__":
     source.add_argument("--blend", type=Path)
     run.add_argument("--frozen", type=Path, required=True)
     run.add_argument("--device", default="cuda")
+    audit.add_argument("--device", default="cuda")
+    audit.add_argument("--run", type=Path, required=True)
     target = run.add_mutually_exclusive_group(required=True)
     target.add_argument("--verify-validation", action="store_true")
     target.add_argument("--gold-csv", type=Path)
@@ -280,5 +347,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.command == "freeze":
         freeze(args.dataset_root, args.output, args.run, args.blend)
+    elif args.command == "audit-passages":
+        audit_passages(args)
     else:
         evaluate(args)
