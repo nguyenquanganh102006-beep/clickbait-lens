@@ -64,3 +64,25 @@ python scripts/check_type_nli_signal.py --dataset-root ../../data_pr/dataset_v1.
 ```
 
 Đối chứng loss trên PhoBERT + SigLIP bằng `--negative-gamma 1`. Giữ tham số, cache, seed và split của lượt `type-finetune-phobert-image-s42`. Loss giảm đóng góp của những mẫu âm đã được xếp điểm thấp cho từng nhãn.
+
+## Pilot rà nhãn và tìm đoạn dẫn chứng
+
+Lấy 100 bài train ngẫu nhiên theo mức nguồn (10/20/70) và 100 bài train có phiếu bất đồng ở ít nhất một trong ba nhãn trọng tâm. Giữ một bài mỗi leakage group, seed 42, ưu tiên ca bất đồng misleading. Đọc `review_inputs.jsonl` cùng mẫu `reviewer_a.jsonl` hoặc `reviewer_b.jsonl`. Mỗi lượt điền năm nhãn, bằng chứng và lý do, đánh giá cùng ảnh gốc từ `image_path`. Mở `reference_after_review.jsonl` sau khi hoàn tất hai lượt. Báo cáo tỷ lệ đổi nhãn theo từng nhóm lấy mẫu. Chỉ tạo overlay train sau khi xác nhận nhãn sửa qua hai lượt hoặc phân xử.
+
+Đồng thời đo tỷ lệ có đoạn dẫn chứng trong các cửa sổ ứng viên trên calibration. So cửa sổ PhoBERT hiện tại, đầu bài + hai đoạn xếp theo độ khớp tiêu đề và ba đoạn xếp cao nhất. Phép này đối chiếu chuỗi trước token hóa. Cần đo lại sau token hóa trước khi dùng span làm tín hiệu huấn luyện.
+
+```powershell
+python scripts/prepare_type_evidence_pilot.py --dataset-root ../../data_pr/dataset_v1.0 --source ../../data_pr/labels/data_ready_28042.csv --partition results/type-macro-f1-opt-v1/validation_partition.csv --output results/type-evidence-pilot-v1
+```
+
+Các bước thực thi tiếp:
+
+- Dùng `finalize_type_train_review.py` để kiểm tra hai phiếu độc lập. Điền `types` bằng số 0/1 và `evidence` bằng chuỗi dẫn chứng theo tên nhãn đối với từng nhãn dương. Với bài có bất đồng, phiếu phân xử ghi lại đủ năm nhãn, dẫn chứng, người phân xử và lý do. Truyền `--adjudication <jsonl>` khi có những bài đó. Kết quả chỉ ghi vào overlay riêng. So PhoBERT cùng cấu hình hai lượt có và không có `--train-overlay <overlay.json>`.
+- Pilot Qwen3-VL 2B Instruct Q4_K_M trên mẫu calibration làm giàu ca khó. Hai chế độ dùng chung tiêu đề và 1–3 đoạn, khác việc có đưa ảnh. `pilot_type_qwen.py` ghi theo ID và chế độ, tiếp tục từ output đã lưu khi digest và cấu hình trùng. Không so Macro-F1 mẫu làm giàu trực tiếp với 0,5372 toàn selection.
+- Đối chứng PhoBERT seed 42, hai epoch, 160 token mỗi cặp tiêu đề–đoạn, batch 8, 4 lớp mở, LR 2e-5. Bản cửa sổ cũ dùng `--focus-body`. Bản ba đoạn dùng `--passage-source ../../data_pr/labels/data_ready_28042.csv --passage-loss 0.3`. Học thêm ưu tiên đoạn có chuỗi token dẫn chứng thật trên train. Lấy log-mean-exp điểm từng nhãn qua các đoạn hợp lệ. Dùng cùng calibration để chọn checkpoint/ngưỡng.
+
+```powershell
+python scripts/finalize_type_train_review.py --dataset-root ../../data_pr/dataset_v1.0 --pilot results/type-evidence-pilot-v1 --output results/type-evidence-pilot-v1/train_overlay.json
+ollama pull qwen3-vl:2b-instruct
+python scripts/pilot_type_qwen.py --dataset-root ../../data_pr/dataset_v1.0 --source ../../data_pr/labels/data_ready_28042.csv --partition results/type-macro-f1-opt-v1/validation_partition.csv --base results/type-vote-blend-v1 --output results/type-qwen-pilot-v1
+```

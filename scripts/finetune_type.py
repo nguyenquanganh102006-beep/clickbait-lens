@@ -61,6 +61,15 @@ class TypeEncoder(nn.Module):
         return self.head(pooled)
 
 
+def score_passages(model, ids, mask):
+    valid = mask.any(dim=-1)
+    counts = valid.sum(dim=1, keepdim=True)
+    scores = model(ids[valid], mask[valid]).float()
+    slots = scores.new_full((*valid.shape, scores.shape[-1]), -1e4)
+    slots[valid] = scores
+    return torch.logsumexp(slots, dim=1) - counts.float().log(), slots
+
+
 def body_text(row, focus):
     words = row["content"].split()
     if not focus or len(words) <= 140:
@@ -215,6 +224,69 @@ def encode(rows, tokenizer, length, segment=None, focus=False, query_prefix=True
     return torch.from_numpy(ids), torch.from_numpy(mask)
 
 
+def encode_passages(rows, tokenizer, length, segment):
+    from scripts.prepare_type_evidence_pilot import windows
+
+    views, indexes = [], []
+    for index, row in enumerate(rows):
+        chosen = windows(row["title"], row["content"])["lead_plus_two"]
+        for slot, passage in enumerate(dict.fromkeys(chosen)):
+            views.append({"title": row["title"], "content": passage})
+            indexes.append((index, slot))
+    values, mask = encode(views, tokenizer, length, segment)
+    ids = torch.full((len(rows), 3, length), tokenizer.pad_token_id, dtype=values.dtype)
+    keep = torch.zeros(ids.shape, dtype=torch.bool)
+    row_index, slot_index = zip(*indexes)
+    ids[row_index, slot_index] = values
+    keep[row_index, slot_index] = mask
+    return ids, keep
+
+
+def passage_targets(root, source, train, ids, tokenizer, segment):
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    source_sha = file_sha256(source)
+    if source_sha != manifest["source_sha256"]:
+        raise ValueError("Passage evidence must come from the released annotation snapshot")
+    positions = {r["article_id"]: i for i, r in enumerate(train)}
+    targets = torch.zeros((*ids.shape[:2], len(TYPES)), dtype=torch.bool)
+    for r in read_csv(source):
+        idx = positions.get(r["article_id"])
+        if idx is None:
+            continue
+        evidence = json.loads(r["type_evidence"] or "{}") or {}
+        slots = []
+        for sequence in ids[idx].tolist():
+            # PhoBERT pair format has the first EOS immediately after the title.
+            slots.append(
+                sequence[sequence.index(tokenizer.eos_token_id) + 1 :]
+                if tokenizer.eos_token_id in sequence
+                else []
+            )
+        for j, name in enumerate(TYPES):
+            if train[idx][f"type_{name}"] != "1":
+                continue
+            span = (evidence.get(name) or {}).get("content_span") or ""
+            if len(span.split()) < 4:
+                continue
+            needle = tokenizer(" ".join(segment(span)), add_special_tokens=False)["input_ids"]
+            if needle:
+                targets[idx, :, j] = torch.tensor(
+                    [
+                        any(
+                            hay[i : i + len(needle)] == needle
+                            for i in range(len(hay) - len(needle) + 1)
+                        )
+                        for hay in slots
+                    ]
+                )
+    if not targets.any():
+        raise ValueError("No evidence spans match the encoded passages")
+    return targets, {
+        "passage_source_sha256": source_sha,
+        "tokenized_evidence_counts": dict(zip(TYPES, targets.any(dim=1).sum(dim=0).tolist())),
+    }
+
+
 def run(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
@@ -222,6 +294,35 @@ def run(args):
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
     train = dataset_rows(args.dataset_root, "train")
+    overlay_report = {}
+    if args.train_overlay:
+        overlay = json.loads(args.train_overlay.read_text(encoding="utf-8"))
+        if (
+            overlay.get("ready") is not True
+            or overlay["split_sha256"] != file_sha256(args.dataset_root / "split_assignments.csv")
+            or overlay["data_sha256"] != file_sha256(args.dataset_root / "data.csv")
+        ):
+            raise ValueError("Train overlay does not match the released dataset")
+        positions = {r["article_id"]: r for r in train}
+        seen = set()
+        for change in overlay["changes"]:
+            aid = change["article_id"]
+            row = positions.get(aid)
+            types = change["types"]
+            if (
+                row is None
+                or aid in seen
+                or change["old_types"] != {t: int(row[f"type_{t}"]) for t in TYPES}
+                or set(types) != set(TYPES)
+                or any(type(value) is not int or value not in (0, 1) for value in types.values())
+            ):
+                raise ValueError(f"Invalid train overlay row: {aid}")
+            row.update({f"type_{t}": str(types[t]) for t in TYPES})
+            seen.add(aid)
+        overlay_report = {
+            "train_overlay_sha256": file_sha256(args.train_overlay),
+            "changed_train_articles": len(seen),
+        }
     valid = dataset_rows(args.dataset_root, "validation")
     partition = read_csv(args.partition)
     if [r["article_id"] for r in partition] != [r["article_id"] for r in valid]:
@@ -266,6 +367,7 @@ def run(args):
     preprocessing = {
         "version": 1,
         **({"title_only": True} if args.title_only else {}),
+        **({"passages": "lead_plus_two_v1"} if args.passage_source else {}),
         "length": args.length,
         "focus_body": args.focus_body,
         "backbone": revision or args.phobert_revision,
@@ -288,13 +390,32 @@ def run(args):
             query_prefix=model_id == TEXT_MODEL,
             title_only=args.title_only,
         )
-        tx, tm = encode(train, tokenizer, args.length, **encoding)
-        vx, vm = encode(valid, tokenizer, args.length, **encoding)
+        if args.passage_source:
+            tx, tm = encode_passages(train, tokenizer, args.length, segment)
+            vx, vm = encode_passages(valid, tokenizer, args.length, segment)
+        else:
+            tx, tm = encode(train, tokenizer, args.length, **encoding)
+            vx, vm = encode(valid, tokenizer, args.length, **encoding)
         cache.parent.mkdir(parents=True, exist_ok=True)
         temporary = cache.with_name(f"{cache.stem}-{os.getpid()}.tmp.npz")
         np.savez(temporary, tx=tx.numpy(), tm=tm.numpy(), vx=vx.numpy(), vm=vm.numpy())
         temporary.replace(cache)
+    if args.prepare_tokens_only:
+        prepared = {
+            "cache": str(cache),
+            "train_shape": list(tx.shape),
+            "validation_shape": list(vx.shape),
+        }
+        (out / "prepared.json").write_text(json.dumps(prepared, indent=2), encoding="utf-8")
+        print(json.dumps(prepared), flush=True)
+        return
     device = torch.device(args.device)
+    passage_report = {}
+    if args.passage_source:
+        targets, passage_report = passage_targets(
+            args.dataset_root, args.passage_source, train, tx, tokenizer, segment
+        )
+        targets = targets.to(device)
     tx, tm, y_train = tx.to(device), tm.to(device), y_train.to(device)
     soft_targets = soft_targets.to(device) if args.vote_source else y_train
     vx, vm = vx.to(device), vm.to(device)
@@ -425,6 +546,8 @@ def run(args):
             "partition_sha256": partition_hash,
             **vote_report,
             **evidence_report,
+            **passage_report,
+            **overlay_report,
             **(
                 {
                     "subtype_source_sha256": file_sha256(args.subtype_csv),
@@ -462,7 +585,10 @@ def run(args):
                 x[replace] = ex[view[replace]]
                 mask[replace] = em[view[replace]]
             with torch.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
-                prediction = model(x, mask, ti[idx] if ti is not None else None)
+                if args.passage_source:
+                    prediction, passage_logits = score_passages(model, x, mask)
+                else:
+                    prediction = model(x, mask, ti[idx] if ti is not None else None)
                 logits = prediction[:, : len(TYPES)]
                 loss = loss_fn(logits, soft_targets[idx])
                 if args.negative_gamma:
@@ -479,6 +605,14 @@ def run(args):
                     weighted = loss[:, j] * torch.where(hard, args.misleading_hard_negative, 1.0)
                     loss = torch.cat([loss[:, :j], weighted[:, None], loss[:, j + 1 :]], dim=1)
                 loss = loss.mean()
+                if args.passage_source:
+                    target = targets[idx]
+                    known = target.any(dim=1)
+                    log_total = torch.logsumexp(passage_logits, dim=1)
+                    log_hits = torch.logsumexp(passage_logits.masked_fill(~target, -1e4), dim=1)
+                    loss = loss + args.passage_loss * (
+                        (log_total - log_hits) * known
+                    ).sum() / known.sum().clamp_min(1)
                 if args.aux_tc:
                     loss = loss + args.aux_tc * nn.functional.cross_entropy(
                         prediction[:, len(TYPES) : len(TYPES) + 3],
@@ -518,7 +652,12 @@ def run(args):
         ):
             for index in range(0, len(vx), args.batch_size * 2):
                 section = slice(index, index + args.batch_size * 2)
-                scores = model(vx[section], vm[section], vi[section] if vi is not None else None)
+                if args.passage_source:
+                    scores, _ = score_passages(model, vx[section], vm[section])
+                else:
+                    scores = model(
+                        vx[section], vm[section], vi[section] if vi is not None else None
+                    )
                 probabilities.append(scores[:, : len(TYPES)].float().sigmoid().cpu().numpy())
         prob = np.concatenate(probabilities).astype(np.float64)
         cuts = calibrate(y_valid[cal], prob[cal])
@@ -552,6 +691,8 @@ def run(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dataset-root", required=True, type=Path)
+    p.add_argument("--train-overlay", type=Path)
+    p.add_argument("--prepare-tokens-only", action="store_true")
     p.add_argument(
         "--partition",
         default=ROOT / "results/type-macro-f1-opt-v1/validation_partition.csv",
@@ -576,6 +717,8 @@ if __name__ == "__main__":
     p.add_argument("--vote-source", type=Path)
     p.add_argument("--vote-weight", type=float, default=0.35)
     p.add_argument("--evidence-source", type=Path)
+    p.add_argument("--passage-source", type=Path)
+    p.add_argument("--passage-loss", type=float, default=0.3)
     p.add_argument("--text-cache", type=Path)
     p.add_argument("--image-cache", type=Path)
     encoder = p.add_mutually_exclusive_group()
@@ -590,10 +733,22 @@ if __name__ == "__main__":
         p.error("PhoBERT requires a model revision and a Vietnamese word segmenter")
     if args.aux_subtype and not args.subtype_csv:
         p.error("Subtype supervision requires --subtype-csv")
+    if args.train_overlay and (args.vote_source or args.aux_subtype):
+        p.error("The label correction control must compare the reviewed labels directly")
     if args.image_cache and not args.text_cache:
         p.error("Image fusion requires --text-cache and --image-cache")
     if args.title_only and (args.focus_body or args.evidence_source or args.image_cache):
         p.error("Title-only mode cannot use body windows or images")
+    if args.passage_source and (
+        not args.phobert
+        or args.title_only
+        or args.image_cache
+        or args.evidence_source
+        or args.initialize_from
+        or args.aux_tc
+        or args.aux_subtype
+    ):
+        p.error("The evidence passage pilot requires a standalone text PhoBERT run")
     if not (
         1 <= args.layers <= 12
         and 32 <= args.length <= (512 if args.bamibert else 256)
@@ -605,6 +760,7 @@ if __name__ == "__main__":
         and args.aux_tc >= 0
         and args.aux_subtype >= 0
         and 0 < args.vote_weight <= 1
+        and 0 <= args.passage_loss <= 1
     ):
         p.error("Invalid training arguments")
     run(args)
