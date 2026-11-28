@@ -25,6 +25,9 @@ from scripts.optimize_type_macro import calibrate, f1_columns
 BAMIBERT_MODEL = "Qualcomm-AI-Research/BamiBERT"
 BAMIBERT_REVISION = "57bc1340debbe4e348ec549047a763caebe4a977"
 BAMIBERT_PATH = ROOT / "data/local" / f"bamibert-{BAMIBERT_REVISION[:7]}"
+NLI_MODEL = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+NLI_REVISION = "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c"
+NLI_PATH = ROOT / "data/local" / f"mdeberta-nli-{NLI_REVISION[:7]}"
 
 
 class TypeEncoder(nn.Module):
@@ -233,12 +236,16 @@ def run(args):
             args.dataset_root, args.vote_source, train, y_train, args.vote_weight
         )
     y_valid = np.array([[int(r[f"type_{t}"]) for t in TYPES] for r in valid], dtype=bool)
-    model_id = BAMIBERT_MODEL if args.bamibert else TEXT_MODEL
+    model_id = TEXT_MODEL
     backbone, revision = TEXT_MODEL, TEXT_REVISION
     if args.phobert:
         backbone, revision = str(args.phobert.resolve()), None
     elif args.bamibert:
+        model_id = BAMIBERT_MODEL
         backbone, revision = str(BAMIBERT_PATH), BAMIBERT_REVISION
+    elif args.nli_encoder:
+        model_id = NLI_MODEL
+        backbone, revision = str(NLI_PATH), NLI_REVISION
     tokenizer = AutoTokenizer.from_pretrained(
         backbone, revision=revision, local_files_only=True, use_fast=not args.phobert
     )
@@ -278,7 +285,7 @@ def run(args):
         encoding = dict(
             segment=segment,
             focus=args.focus_body,
-            query_prefix=not args.bamibert,
+            query_prefix=model_id == TEXT_MODEL,
             title_only=args.title_only,
         )
         tx, tm = encode(train, tokenizer, args.length, **encoding)
@@ -296,7 +303,7 @@ def run(args):
         evidence_indexes, views, source_hash = evidence_views(
             args.dataset_root, args.evidence_source, train, args.focus_body
         )
-        ex, em = encode(views, tokenizer, args.length, segment, query_prefix=not args.bamibert)
+        ex, em = encode(views, tokenizer, args.length, segment, query_prefix=model_id == TEXT_MODEL)
         ex, em = ex.to(device), em.to(device)
         view_index = torch.full((len(train),), -1, dtype=torch.long, device=device)
         view_index[evidence_indexes] = torch.arange(len(views), device=device)
@@ -388,7 +395,10 @@ def run(args):
     weight = ((len(train) - pos) / pos.clamp_min(1)).pow(args.weight_power).clamp(max=20)
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=weight, reduction="none")
     use_amp = device.type == "cuda"
-    scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
+    amp_dtype = torch.bfloat16 if args.nli_encoder else torch.float16
+    if use_amp and args.nli_encoder and not torch.cuda.is_bf16_supported():
+        raise ValueError("The NLI encoder requires BF16-capable CUDA or CPU")
+    scaler = torch.amp.GradScaler(device.type, enabled=use_amp and amp_dtype == torch.float16)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update(
         {
@@ -405,11 +415,12 @@ def run(args):
                 else {}
             ),
             **(
-                {"backbone_weights_sha256": file_sha256(BAMIBERT_PATH / "model.safetensors")}
-                if args.bamibert
+                {"backbone_weights_sha256": file_sha256(Path(backbone) / "model.safetensors")}
+                if args.bamibert or args.nli_encoder
                 else {}
             ),
             "label_origin": "pseudo",
+            "amp_dtype": str(amp_dtype) if use_amp else None,
             "split_sha256": split_hash,
             "partition_sha256": partition_hash,
             **vote_report,
@@ -450,7 +461,7 @@ def run(args):
                 )
                 x[replace] = ex[view[replace]]
                 mask[replace] = em[view[replace]]
-            with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
+            with torch.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
                 prediction = model(x, mask, ti[idx] if ti is not None else None)
                 logits = prediction[:, : len(TYPES)]
                 loss = loss_fn(logits, soft_targets[idx])
@@ -503,7 +514,7 @@ def run(args):
         probabilities = []
         with (
             torch.inference_mode(),
-            torch.autocast(device.type, dtype=torch.float16, enabled=use_amp),
+            torch.autocast(device.type, dtype=amp_dtype, enabled=use_amp),
         ):
             for index in range(0, len(vx), args.batch_size * 2):
                 section = slice(index, index + args.batch_size * 2)
@@ -570,6 +581,7 @@ if __name__ == "__main__":
     encoder = p.add_mutually_exclusive_group()
     encoder.add_argument("--phobert", type=Path)
     encoder.add_argument("--bamibert", action="store_true")
+    encoder.add_argument("--nli-encoder", action="store_true")
     p.add_argument("--phobert-revision")
     p.add_argument("--word-segmenter", type=Path)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

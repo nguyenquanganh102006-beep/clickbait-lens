@@ -43,3 +43,10 @@ Thử giữ nguyên PhoBERT + SigLIP và dùng `--vote-source ../../data_pr/labe
 Thử tăng khả năng học từ phần thân bài qua `--evidence-source ../../data_pr/labels/data_ready_28042.csv`. Với một bài train có dẫn chứng là trích đoạn khớp văn bản mà cửa sổ thông thường bỏ qua, 35% lần gặp bài đó sẽ thay cửa sổ nội dung bằng một đoạn quanh dẫn chứng. Ưu tiên nhãn hiếm khi có nhiều dẫn chứng. Giữ bốn epoch, seed 42, ảnh, đầu vào validation và mọi siêu tham số chính của PhoBERT + SigLIP. Giữ nhãn cứng để đo riêng thay đổi đầu vào train.
 
 Thử PhoBERT chỉ đọc tiêu đề bằng `--title-only --length 96 --batch-size 32 --layers 8 --epochs 4 --lr 2e-5 --weight-power 0.5`. So F1 từng nhãn và thử pha dự đoán để xem các dấu hiệu trong tiêu đề có bổ sung cho mô hình đọc cả nội dung và ảnh hay không.
+
+Thử encoder mDeBERTa đã fine-tune MNLI và XNLI. Dùng 192 token, đoạn nội dung gần tiêu đề, 6 lớp cuối, batch 16, LR 2e-5 và 3 epoch. Train bằng BF16 trên CUDA. Đầu dự đoán huấn luyện trên năm nhãn Type. [Model card mDeBERTa](https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-mnli-xnli/tree/8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c)
+
+```powershell
+python -c "from huggingface_hub import snapshot_download; snapshot_download('MoritzLaurer/mDeBERTa-v3-base-mnli-xnli', revision='8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c', local_dir='data/local/mdeberta-nli-8adb042', allow_patterns=['*.json','spm.model','model.safetensors'])"
+python scripts/finetune_type.py --dataset-root ../../data_pr/dataset_v1.0 --output results/type-finetune-mdeberta-nli-s42 --epochs 3 --length 192 --batch-size 16 --layers 6 --lr 2e-5 --focus-body --nli-encoder
+```
