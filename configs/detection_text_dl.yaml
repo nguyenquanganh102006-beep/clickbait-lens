@@ -1,0 +1,176 @@
+# Configuration for text-based clickbait detection experiments (D2.1-D2.5, long-text P1-P4).
+
+defaults:
+  format_version: '1.0'
+  run_mode: experiment
+  task: detection
+  experiment_id: d2_2_finetune_title
+  seed: 20261124  # Fixed dataset/split seed; training seeds use train_seed.
+  train_seed: 42
+  data:
+    dataset_version: '1.0'
+    manifest_dir: data/manifests/dataset_v1.0
+    allow_source_csv: true
+    max_train_samples: null
+    max_val_samples: null
+  text:
+    strategy: title_only
+    max_length: 96
+    max_title_tokens: 64
+    head_ratio: 0.7
+    max_chunks: 5
+    chunk_length: 384
+    chunk_stride: 48
+    title_aware_chunks: true
+    passage_words: 90
+    passage_overlap_words: 20
+    lead_words: 40
+    rpr_cache_path: null
+    word_segment: false
+    use_e5_prefix: false
+  model:
+    name: text-dl-default
+    backbone_id: vinai/phobert-base-v2
+    revision: null
+    pooling: mean
+    hidden_dim: 256
+    dropout: 0.1
+    freeze_encoder: false
+    thaw_layers: null
+    shared_dual_encoder: true
+    chunk_aggregation: title_guided_attention
+    gradient_checkpointing: false
+    feature_cache_dir: null
+  training:
+    epochs: 4
+    batch_size: 16
+    eval_batch_size: 32
+    grad_accum_steps: 2
+    encoder_lr: 2.0e-5
+    head_lr: 1.0e-4
+    weight_decay: 0.01
+    warmup_ratio: 0.1
+    max_grad_norm: 1.0
+    precision: fp16
+    early_stopping_patience: 2
+    num_workers: 2
+    device: auto
+    deterministic: false
+  evaluation:
+    tune_threshold: true
+    benchmark_latency_samples: 64
+    official_benchmark: true
+
+# Diagnostic only (never model inputs). Covers all 21 news sources in train+validation.
+source_folds:
+  A: [kenh14.vn, nhandan.vn, tiim.com.vn, cafef.vn]
+  B: [afamily.vn, vnexpress.net, phunuvietnam.vn, yan.vn]
+  C: [soha.vn, tienphong.vn, thanhnien.vn, suckhoedoisong.vn, nguoiduatin.vn]
+  D: [eva.vn, tuoitre.vn, znews.vn, giadinh.suckhoedoisong.vn]
+  E: [docnhanh.vn, saostar.vn, dantri.com.vn, vietnamnet.vn]
+
+presets:
+  # D2.1: Title | Frozen encoder + MLP
+  d2_1_phobert:
+    experiment_id: d2_1_frozen_title
+    text: {strategy: title_only, max_length: 96, word_segment: true}
+    model: {name: phobert-v2-d2-1-frozen, backbone_id: vinai/phobert-base-v2, dropout: 0.3, freeze_encoder: true}
+    training: {epochs: 15, batch_size: 128, eval_batch_size: 256, grad_accum_steps: 1, head_lr: 0.001, early_stopping_patience: 3}
+
+  d2_1_xlmr:
+    experiment_id: d2_1_frozen_title
+    text: {strategy: title_only, max_length: 96}
+    model: {name: xlmr-base-d2-1-frozen, backbone_id: FacebookAI/xlm-roberta-base, dropout: 0.3, freeze_encoder: true}
+    training: {epochs: 15, batch_size: 128, eval_batch_size: 256, grad_accum_steps: 1, head_lr: 0.001, early_stopping_patience: 3}
+
+  d2_1_me5:
+    experiment_id: d2_1_frozen_title
+    text: {strategy: title_only, max_length: 96, use_e5_prefix: true}
+    model: {name: me5-base-d2-1-frozen, backbone_id: intfloat/multilingual-e5-base, dropout: 0.3, freeze_encoder: true}
+    training: {epochs: 15, batch_size: 128, eval_batch_size: 256, grad_accum_steps: 1, head_lr: 0.001, early_stopping_patience: 3}
+
+  # D2.2: Title | Fine-tuning encoder
+  d2_2_phobert:
+    experiment_id: d2_2_finetune_title
+    text: {strategy: title_only, max_length: 96, word_segment: true}
+    model: {name: phobert-v2-d2-2-title, backbone_id: vinai/phobert-base-v2}
+    training: {epochs: 5, batch_size: 32, eval_batch_size: 64, grad_accum_steps: 1}
+
+  d2_2_xlmr:
+    experiment_id: d2_2_finetune_title
+    text: {strategy: title_only, max_length: 96}
+    model: {name: xlmr-base-d2-2-title, backbone_id: FacebookAI/xlm-roberta-base}
+    training: {epochs: 5, batch_size: 32, eval_batch_size: 64, grad_accum_steps: 1}
+
+  d2_2_me5:
+    experiment_id: d2_2_finetune_title
+    text: {strategy: title_only, max_length: 96, use_e5_prefix: true}
+    model: {name: me5-base-d2-2-title, backbone_id: intfloat/multilingual-e5-base}
+    training: {epochs: 5, batch_size: 32, eval_batch_size: 64, grad_accum_steps: 1}
+
+  # D2.3: Title + Content | Concatenation & long-text strategies (P1, P2, P4)
+  d2_3_p1_trunc_xlmr:
+    experiment_id: d2_3_concat
+    text: {strategy: head_only, max_length: 512, max_title_tokens: 64}
+    model: {name: xlmr-d2-3-p1-trunc, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  d2_3_p2_headtail_xlmr:
+    experiment_id: d2_3_concat
+    text: {strategy: head_tail, max_length: 512, max_title_tokens: 64, head_ratio: 0.7}
+    model: {name: xlmr-d2-3-p2-headtail, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  d2_3_p4a_bm25_xlmr:
+    experiment_id: d2_3_concat
+    text: {strategy: rpr_bm25, max_length: 512, max_title_tokens: 64}
+    model: {name: xlmr-d2-3-p4a-bm25, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  d2_3_p4b_e5_xlmr:
+    experiment_id: d2_3_concat
+    text: {strategy: rpr_e5, max_length: 512, max_title_tokens: 64}
+    model: {name: xlmr-d2-3-p4b-e5, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  d2_3_p2_headtail_phobert:
+    experiment_id: d2_3_concat
+    text: {strategy: head_tail, max_length: 256, max_title_tokens: 48, head_ratio: 0.7, word_segment: true}
+    model: {name: phobert-d2-3-p2-headtail, backbone_id: vinai/phobert-base-v2}
+
+  d2_3_p4c_leadrpr_phobert:
+    experiment_id: d2_3_concat
+    text: {strategy: lead_plus_rpr, max_length: 256, max_title_tokens: 48, word_segment: true}
+    model: {name: phobert-d2-3-p4c-leadrpr, backbone_id: vinai/phobert-base-v2, dropout: 0.15, thaw_layers: 8}
+
+  # D2.4: Title + Content | Dual encoder
+  d2_4_dual_me5:
+    experiment_id: d2_4_dual_encoder
+    text: {strategy: head_tail, max_length: 512, max_title_tokens: 64, use_e5_prefix: true}
+    model: {name: me5-d2-4-dual, backbone_id: intfloat/multilingual-e5-base, dropout: 0.2, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  d2_4_dual_xlmr:
+    experiment_id: d2_4_dual_encoder
+    text: {strategy: head_tail, max_length: 512, max_title_tokens: 64}
+    model: {name: xlmr-d2-4-dual, backbone_id: FacebookAI/xlm-roberta-base, dropout: 0.2, gradient_checkpointing: true}
+    training: {batch_size: 8, grad_accum_steps: 4}
+
+  # D2.5: Title + Content | Chunking / hierarchical encoder (P3)
+  d2_5_chunk_meanmax_xlmr:
+    experiment_id: d2_5_hierarchical
+    text: {strategy: chunking, max_title_tokens: 64, max_chunks: 5, chunk_length: 384, chunk_stride: 48}
+    model: {name: xlmr-d2-5-chunk-meanmax, backbone_id: FacebookAI/xlm-roberta-base, chunk_aggregation: mean_max, dropout: 0.2, gradient_checkpointing: true}
+    training: {batch_size: 4, eval_batch_size: 16, grad_accum_steps: 8}
+
+  d2_5_chunk_attn_xlmr:
+    experiment_id: d2_5_hierarchical
+    text: {strategy: chunking, max_title_tokens: 64, max_chunks: 5, chunk_length: 384, chunk_stride: 48}
+    model: {name: xlmr-d2-5-chunk-attn, backbone_id: FacebookAI/xlm-roberta-base, chunk_aggregation: title_guided_attention, dropout: 0.2, gradient_checkpointing: true}
+    training: {batch_size: 4, eval_batch_size: 16, grad_accum_steps: 8}
+
+  d2_5_chunk_attn_phobert:
+    experiment_id: d2_5_hierarchical
+    text: {strategy: chunking, max_title_tokens: 48, max_chunks: 5, chunk_length: 256, chunk_stride: 32, word_segment: true}
+    model: {name: phobert-d2-5-chunk-attn, backbone_id: vinai/phobert-base-v2, chunk_aggregation: title_guided_attention, dropout: 0.2, gradient_checkpointing: true}
+    training: {batch_size: 4, eval_batch_size: 16, grad_accum_steps: 8}
