@@ -61,6 +61,25 @@ def compute_class_weights(
     return torch.tensor(normalized, dtype=torch.float32)
 
 
+def compute_class_priors(
+    targets: np.ndarray | torch.Tensor,
+    masks: np.ndarray | torch.Tensor | None = None,
+    *,
+    relation_idx: int = IC_RELATION_INDEX,
+) -> torch.Tensor:
+    """Compute empirical 3-class priors strictly from valid training labels."""
+    y = np.asarray(targets)[:, relation_idx]
+    valid = y != -100
+    if masks is not None:
+        valid &= np.asarray(masks)[:, relation_idx].astype(bool)
+    y_valid = y[valid]
+    counts = np.array(
+        [max(int((y_valid == c).sum()), 1) for c in range(NUM_CONSISTENCY_CLASSES)],
+        dtype=np.float64,
+    )
+    return torch.tensor(counts / counts.sum(), dtype=torch.float32)
+
+
 class ConsistencyImbalanceLoss(nn.Module):
     """Masked Cross Entropy / Weighted CE / Focal Loss for consistency logits [B, 3, 3].
 
@@ -73,14 +92,18 @@ class ConsistencyImbalanceLoss(nn.Module):
         *,
         loss_type: str = "weighted_ce",
         class_weights: Sequence[float] | torch.Tensor | None = None,
+        class_priors: Sequence[float] | torch.Tensor | None = None,
+        logit_adjust_tau: float = 0.5,
         focal_gamma: float = 2.0,
         relation_idx: int | None = IC_RELATION_INDEX,
     ) -> None:
         super().__init__()
-        if loss_type not in ("cross_entropy", "weighted_ce", "focal"):
+        valid_losses = ("cross_entropy", "weighted_ce", "focal", "logit_adjustment")
+        if loss_type not in valid_losses:
             raise ValueError(f"Unsupported loss_type: {loss_type}")
         self.loss_type = loss_type
         self.focal_gamma = float(focal_gamma)
+        self.logit_adjust_tau = float(logit_adjust_tau)
         self.relation_idx = relation_idx
         if class_weights is not None:
             weight_tensor = torch.as_tensor(class_weights, dtype=torch.float32)
@@ -89,6 +112,14 @@ class ConsistencyImbalanceLoss(nn.Module):
             self.register_buffer("class_weights", weight_tensor)
         else:
             self.register_buffer("class_weights", None)
+        if class_priors is not None:
+            prior_tensor = torch.as_tensor(class_priors, dtype=torch.float32)
+            if prior_tensor.shape != (NUM_CONSISTENCY_CLASSES,):
+                raise ValueError("class_priors must have shape [3]")
+            adj = self.logit_adjust_tau * torch.log(prior_tensor.clamp_min(1e-12))
+            self.register_buffer("logit_adjustment", adj)
+        else:
+            self.register_buffer("logit_adjustment", None)
 
     def forward(
         self,
@@ -112,7 +143,17 @@ class ConsistencyImbalanceLoss(nn.Module):
         valid = rel_masks * (rel_targets != -100).to(logits.dtype)
         weight = self.class_weights if self.loss_type in ("weighted_ce", "focal") else None
 
-        if self.loss_type == "focal":
+        if self.loss_type == "logit_adjustment":
+            if self.logit_adjustment is None:
+                raise ValueError("logit_adjustment requires class_priors")
+            adjusted = rel_logits + self.logit_adjustment.unsqueeze(0)
+            per_item = F.cross_entropy(
+                adjusted,
+                rel_targets,
+                ignore_index=-100,
+                reduction="none",
+            )
+        elif self.loss_type == "focal":
             ce_unweighted = F.cross_entropy(
                 rel_logits,
                 rel_targets,
@@ -153,9 +194,7 @@ def make_balanced_sampler(
         seed: Deterministic generator seed.
     """
     y = np.asarray(labels, dtype=np.int64)
-    counts = {
-        c: max(int((y == c).sum()), 1) for c in range(NUM_CONSISTENCY_CLASSES)
-    }
+    counts = {c: max(int((y == c).sum()), 1) for c in range(NUM_CONSISTENCY_CLASSES)}
     sample_weights = np.zeros(len(y), dtype=np.float64)
     for i, cls in enumerate(y):
         if cls in counts:

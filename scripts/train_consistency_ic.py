@@ -42,6 +42,7 @@ from src.consistency.ic_models import (
 from src.consistency.imbalance import (
     ConsistencyImbalanceLoss,
     HardNegativeICDataset,
+    compute_class_priors,
     compute_class_weights,
     make_balanced_sampler,
 )
@@ -385,9 +386,7 @@ def run(
         )
         hn_ratio = float(cfg["imbalance"].get("hard_negative_ratio", 0.0))
         if hn_ratio > 0 and exp != "c3_6":
-            train_ds = HardNegativeICDataset(
-                train_ds, negative_ratio=hn_ratio, seed=cfg["seed"]
-            )
+            train_ds = HardNegativeICDataset(train_ds, negative_ratio=hn_ratio, seed=cfg["seed"])
 
         train_bundle = _extract_split_features(train_ds, encoder, cfg, "train")
         val_bundle = _extract_split_features(val_ds, encoder, cfg, "validation")
@@ -421,9 +420,16 @@ def run(
         relation_idx=IC_RELATION_INDEX,
         strategy=imb_cfg.get("weight_strategy", "inverse_sqrt"),
     )
+    class_priors = compute_class_priors(
+        train_bundle["targets"],
+        train_bundle["masks"],
+        relation_idx=IC_RELATION_INDEX,
+    )
     criterion = ConsistencyImbalanceLoss(
-        loss_type=imb_cfg.get("loss_type", "focal"),
+        loss_type=imb_cfg.get("loss_type", "logit_adjustment"),
         class_weights=class_weights,
+        class_priors=class_priors,
+        logit_adjust_tau=float(imb_cfg.get("logit_adjust_tau", 0.5)),
         focal_gamma=float(imb_cfg.get("focal_gamma", 2.0)),
         relation_idx=IC_RELATION_INDEX,
     ).to(device)

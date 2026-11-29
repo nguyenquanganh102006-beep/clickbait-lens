@@ -162,6 +162,24 @@ SUITE: list[dict] = [
         },
         "training": {"learning_rate": 0.0001, "weight_decay": 0.05, "epochs": 15},
     },
+    {
+        "label": "C3.5 Attention + Logit Adjustment (tau=0.5)",
+        "experiment": "c3_5",
+        "model": {
+            "name": "ic-c3-5-attn-logit-adj",
+            "aggregation": "attention",
+            "hidden_dim": 64,
+            "dropout": 0.5,
+        },
+        "imbalance": {
+            "loss_type": "logit_adjustment",
+            "logit_adjust_tau": 0.5,
+            "weight_strategy": "inverse_sqrt",
+            "use_balanced_sampler": False,
+            "hard_negative_ratio": 0.0,
+        },
+        "training": {"learning_rate": 0.0001, "weight_decay": 0.05, "epochs": 20},
+    },
 ]
 
 
@@ -260,7 +278,11 @@ def main() -> None:
                 {
                     "label": spec["label"],
                     "experiment": cfg["experiment"],
-                    "aggregation": cfg["model"].get("aggregation", "global"),
+                    "aggregation": (
+                        "global"
+                        if cfg["experiment"] in ("c3_1", "c3_2")
+                        else cfg["model"].get("aggregation", "global")
+                    ),
                     "loss_type": cfg["imbalance"]["loss_type"],
                     "hard_negative_ratio": float(cfg["imbalance"]["hard_negative_ratio"]),
                     "accuracy": float(ic["accuracy"] or 0.0),

@@ -12,10 +12,8 @@ experiment: c3_5
 data:
   dataset_version: '1.0'
   image_root: null
-  # Cache extracted SigLIP 2 embeddings on disk so C3.3 / C3.4 / C3.5 reuse them in seconds
   cache_dir: "E:/Clickbait/cache_ic_siglip2"
   nli_logits_dir: null  # Required only for c3_6: folder with train.pt & validation.pt
-  # Long-text settings (dataset median=658 words, max=7,007 words)
   truncate_words: 180
   summary_sentences: 5
   summary_words: 200
@@ -24,7 +22,6 @@ data:
   max_chunks: 8
 
 encoder:
-  # Real Vision-Language model on RTX 3060 Ti (switch to "offline-hash" only for smoke tests)
   backend: hf-vlm
   model_id: google/siglip2-base-patch16-224
   revision: main
@@ -34,30 +31,28 @@ encoder:
   embed_dim: 64
 
 model:
-  # Model slug (lowercase, digits, hyphens only — required by run_id contract)
-  name: ic-c3-5-attention
-  # For C3.3/C3.4/C3.5: similarity | topk_mlp | max | mean | topk | attention
+  name: ic-c3-5-attn-logit-adj
   aggregation: attention
   top_k: 3
-  hidden_dim: 256
-  dropout: 0.2
+  hidden_dim: 64
+  dropout: 0.5
 
 imbalance:
-  # Shared Branch 3 imbalance strategy (Plan train.docx Section 3.5)
-  loss_type: focal            # cross_entropy | weighted_ce | focal
-  weight_strategy: inverse_sqrt  # uniform | inverse | inverse_sqrt | effective_num
+  # Finalized best C3.5 imbalance config: Logit Adjustment (tau=0.5)
+  loss_type: logit_adjustment  # cross_entropy | weighted_ce | focal | logit_adjustment
+  logit_adjust_tau: 0.5
+  weight_strategy: inverse_sqrt
   focal_gamma: 2.0
-  use_balanced_sampler: true
+  use_balanced_sampler: false
   sampler_power: 0.5
-  # Train-only controlled hard negatives (strictly disabled on validation/test)
-  hard_negative_ratio: 0.05
+  hard_negative_ratio: 0.0
 
 training:
-  device: auto                # auto | cuda | cpu
+  device: auto
   batch_size: 32
-  epochs: 15
-  learning_rate: 0.0003
-  weight_decay: 0.01
+  epochs: 20
+  learning_rate: 0.0001
+  weight_decay: 0.05
   grad_clip: 1.0
   num_workers: 0
   select_metric: ic.macro_f1
