@@ -1,0 +1,9 @@
+# Thư viện cho máy train (Kaggle/Colab). Kaggle đã có sẵn torch, transformers, pandas, pyarrow, numpy, PyYAML;
+# thường chỉ cần: pip install pyvi
+torch>=2.2
+transformers>=4.44
+pyvi>=0.1.1
+pandas>=2.2
+pyarrow>=17
+numpy>=1.26
+PyYAML>=6
