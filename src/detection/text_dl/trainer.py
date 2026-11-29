@@ -1,15 +1,14 @@
-"""Training, validation thresholding, compute profiling, source-fold CV, and frozen evaluation."""
+"""Training, validation thresholding, compute profiling, and frozen test evaluation."""
 
 from __future__ import annotations
 
-import copy
 import json
 import math
 import random
 import re
 import time
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable
 
 import numpy as np
 import torch
@@ -26,181 +25,115 @@ from src.common.contracts import (
 )
 from src.common.dataset import file_sha256
 from src.common.metrics import classification_metrics, compute_metrics
-from src.common.runtime import (
-    load_checkpoint,
-    log_event,
-    new_run,
-    save_checkpoint,
-    seed_everything,
-    write_json,
-)
+from src.common.runtime import load_checkpoint, log_event, new_run, save_checkpoint, write_json
 from src.detection.text_dl.dataset import (
+    BM25Scorer,
     REPO_ROOT,
     TextClickbaitDataset,
-    TrainFittedBM25,
     encode_chunks,
     encode_pair,
     encode_single,
+    eval_metadata,
     format_e5,
-    load_eval_metadata,
-    make_word_segmenter,
     normalize_text,
     pad_1d,
     pad_chunks,
-    select_lead_plus_rpr,
-    select_relevant_passages,
+    select_rpr,
+    word_segmenter,
 )
-from src.detection.text_dl.features import (
-    load_cached_title_embeddings,
-    load_hf_tokenizer,
-    load_rpr_cache,
-)
+from src.detection.text_dl.features import extract_title_embeddings, load_rpr_cache, load_tokenizer
 from src.detection.text_dl.models import TextBackbone, build_model
 
-VALID_EXPERIMENTS = (
+EXPS = (
     "d2_1_frozen_title",
     "d2_2_finetune_title",
     "d2_3_concat",
     "d2_4_dual_encoder",
     "d2_5_hierarchical",
 )
-VALID_STRATEGIES = (
-    "title_only",
-    "head_only",
-    "head_tail",
-    "chunking",
-    "rpr_bm25",
-    "rpr_e5",
-    "lead_plus_rpr",
-)
+STRATS = ("title_only", "head_only", "head_tail", "chunking", "rpr_bm25", "rpr_e5")
 
 
-def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+def _merge(base: dict[str, Any], ov: dict[str, Any]) -> dict[str, Any]:
     out = dict(base)
-    for k, v in override.items():
-        if k == "source_folds":
-            out[k] = v
-        elif isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _merge(out[k], v)
-        else:
-            out[k] = v
+    for k, v in ov.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
     return out
 
 
 def load_config(
-    path: str | Path,
-    *,
-    preset: str | None = None,
-    overrides: dict[str, Any] | None = None,
+    path: str | Path, *, preset: str | None = None, overrides: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Load YAML config (`defaults` + optional `presets[preset]` + `overrides`) and validate."""
+    """Load YAML config (`defaults` + `presets[preset]` + `overrides`) and validate contract fields."""
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    if "defaults" in raw and "presets" in raw:
-        cfg = dict(raw["defaults"])
-        if "source_folds" in raw:
-            cfg["source_folds"] = raw["source_folds"]
-        if preset is not None:
-            if preset not in raw["presets"]:
-                raise ValueError(f"Unknown preset '{preset}'. Choices: {sorted(raw['presets'])}")
-            cfg = _merge(cfg, raw["presets"][preset])
-    else:
-        cfg = dict(raw)
+    cfg = dict(raw["defaults"]) if "defaults" in raw else dict(raw)
+    if preset is not None:
+        if preset not in raw["presets"]:
+            raise ValueError(f"Unknown preset '{preset}'")
+        cfg = _merge(cfg, raw["presets"][preset])
     if overrides:
         cfg = _merge(cfg, overrides)
-
     active_tasks(cfg["task"])
     if cfg["task"] != "detection" or cfg["seed"] != 20261124:
-        raise ValueError("Config requires task='detection' and split seed=20261124")
-    if cfg["experiment_id"] not in VALID_EXPERIMENTS:
-        raise ValueError(f"Unknown experiment_id: {cfg['experiment_id']}")
-    if cfg["text"]["strategy"] not in VALID_STRATEGIES:
-        raise ValueError(f"Unknown text strategy: {cfg['text']['strategy']}")
+        raise ValueError("Requires task='detection' and split seed=20261124")
+    if cfg["experiment_id"] not in EXPS or cfg["text"]["strategy"] not in STRATS:
+        raise ValueError("Invalid experiment_id or text.strategy")
     if not re.fullmatch(r"[a-z0-9-]+", cfg["model"]["name"]):
-        raise ValueError("model.name must match [a-z0-9-]+")
-    if cfg["experiment_id"] == "d2_1_frozen_title":
-        cfg["model"]["freeze_encoder"] = True
+        raise ValueError("Invalid model.name slug")
     return cfg
 
 
-def roc_auc_np(y_true: np.ndarray, y_score: np.ndarray) -> float | None:
-    """Compute exact rank-based ROC-AUC for binary labels `y_true[N]` and scores `y_score[N]`."""
-    y = np.asarray(y_true, dtype=np.int64).reshape(-1)
-    s = np.asarray(y_score, dtype=np.float64).reshape(-1)
-    n_pos, n_neg = int((y == 1).sum()), int((y == 0).sum())
-    if n_pos == 0 or n_neg == 0:
-        return None
-    order = np.argsort(s, kind="mergesort")
-    ss, sy = s[order], y[order]
-    ranks = np.empty(len(s), dtype=np.float64)
-    i = 0
-    while i < len(ss):
-        j = i + 1
-        while j < len(ss) and ss[j] == ss[i]:
-            j += 1
-        ranks[i:j] = 0.5 * (i + 1 + j)
-        i = j
-    return float((ranks[sy == 1].sum() - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg))
+def _auc_scores(y: np.ndarray, p: np.ndarray) -> tuple[float | None, float | None]:
+    if len(np.unique(y)) < 2:
+        return None, None
+    try:
+        from sklearn.metrics import average_precision_score, roc_auc_score
+
+        return float(roc_auc_score(y, p)), float(average_precision_score(y, p))
+    except ImportError:
+        order = np.argsort(-p, kind="mergesort")
+        ys = y[order]
+        tp, fp = np.cumsum(ys == 1), np.cumsum(ys == 0)
+        rec = tp / max(1, int((y == 1).sum()))
+        pr = float(
+            np.sum((rec - np.concatenate([[0.0], rec[:-1]])) * (tp / np.maximum(1, tp + fp)))
+        )
+        return None, pr
 
 
-def pr_auc_np(y_true: np.ndarray, y_score: np.ndarray) -> float | None:
-    """Compute average precision (PR-AUC) for positive class from binary labels and scores."""
-    y = np.asarray(y_true, dtype=np.int64).reshape(-1)
-    s = np.asarray(y_score, dtype=np.float64).reshape(-1)
-    n_pos = int((y == 1).sum())
-    if n_pos == 0:
-        return None
-    y_sorted = y[np.argsort(-s, kind="mergesort")]
-    tp = np.cumsum(y_sorted == 1)
-    fp = np.cumsum(y_sorted == 0)
-    rec = tp / n_pos
-    rec_prev = np.concatenate([[0.0], rec[:-1]])
-    return float(np.sum((rec - rec_prev) * (tp / np.maximum(1, tp + fp))))
-
-
-def evaluate_predictions(
-    logits: torch.Tensor, targets: torch.Tensor, masks: torch.Tensor, *, threshold: float = 0.5
+def eval_metrics(
+    logits: torch.Tensor, targets: torch.Tensor, masks: torch.Tensor, threshold: float = 0.5
 ) -> dict[str, Any]:
     """Compute contract detection metrics, confusion matrix, ROC-AUC, and PR-AUC."""
-    res = compute_metrics(
+    m = compute_metrics(
         {"detection": logits},
         {"detection": targets},
         {"detection": masks},
         task="detection",
         detection_threshold=threshold,
     )["detection"]
-    valid = masks.detach().cpu().numpy().reshape(-1).astype(bool)
-    y = targets.detach().cpu().numpy().reshape(-1)[valid].astype(np.int64)
-    p = logits.detach().cpu().sigmoid().numpy().reshape(-1)[valid]
+    v = masks.cpu().numpy().reshape(-1).astype(bool)
+    y = targets.cpu().numpy().reshape(-1)[v].astype(np.int64)
+    p = logits.cpu().sigmoid().numpy().reshape(-1)[v]
     pred = (p >= threshold).astype(np.int64)
-    res["confusion_matrix"] = {
+    roc, pr = _auc_scores(y, p)
+    m["confusion_matrix"] = {
         "tn": int(((y == 0) & (pred == 0)).sum()),
         "fp": int(((y == 0) & (pred == 1)).sum()),
         "fn": int(((y == 1) & (pred == 0)).sum()),
         "tp": int(((y == 1) & (pred == 1)).sum()),
     }
-    res["roc_auc"] = roc_auc_np(y, p)
-    res["pr_auc"] = pr_auc_np(y, p)
-    res["threshold"] = float(threshold)
-    return res
+    m["roc_auc"], m["pr_auc"], m["threshold"] = roc, pr, float(threshold)
+    return m
 
 
-def tune_threshold(
-    logits: torch.Tensor,
-    targets: torch.Tensor,
-    masks: torch.Tensor,
-    *,
-    t_min: float = 0.1,
-    t_max: float = 0.9,
-    t_step: float = 0.01,
-) -> float:
-    """Grid-search validation threshold maximizing binary Macro-F1; ties prefer closer to 0.5."""
-    valid = masks.detach().cpu().numpy().reshape(-1).astype(bool)
-    y = targets.detach().cpu().numpy().reshape(-1)[valid]
-    p = logits.detach().cpu().sigmoid().numpy().reshape(-1)[valid]
-    steps = int(round((t_max - t_min) / t_step)) + 1
+def tune_threshold(logits: torch.Tensor, targets: torch.Tensor, masks: torch.Tensor) -> float:
+    """Grid-search validation threshold in [0.10, 0.90] maximizing binary Macro-F1."""
+    v = masks.cpu().numpy().reshape(-1).astype(bool)
+    y, p = targets.cpu().numpy().reshape(-1)[v], logits.cpu().sigmoid().numpy().reshape(-1)[v]
     best_t, best_f1 = 0.5, -1.0
-    for i in range(max(1, steps)):
-        t = round(t_min + i * t_step, 4)
+    for i in range(81):
+        t = round(0.10 + 0.01 * i, 2)
         f1 = classification_metrics(y, (p >= t).astype(np.int64), [0, 1])["macro_f1"] or -1.0
         if f1 > best_f1 + 1e-12 or (
             abs(f1 - best_f1) <= 1e-12 and abs(t - 0.5) < abs(best_t - 0.5)
@@ -209,290 +142,164 @@ def tune_threshold(
     return float(best_t)
 
 
-def _group_metrics(groups: Sequence[str], y: np.ndarray, pred: np.ndarray) -> dict[str, Any]:
-    arr = np.asarray(groups, dtype=object)
-    out: dict[str, Any] = {}
-    for g in sorted(set(groups)):
-        idx = np.where(arr == g)[0]
-        m = classification_metrics(y[idx], pred[idx], [0, 1])
-        out[str(g)] = {
-            "n": m["n"],
-            "macro_f1": m["macro_f1"],
-            "clickbait_f1": m["per_class"]["1"]["f1"],
-            "clickbait_recall": m["per_class"]["1"]["recall"],
-        }
-    return out
-
-
-def stratified_error_analysis(
-    *,
-    word_counts: Sequence[int],
-    y_true: np.ndarray,
-    probs: np.ndarray,
-    threshold: float,
-    type_targets: np.ndarray,
-    eval_meta: dict[str, list[str]],
+def error_breakdown(
+    wc: list[int],
+    y: np.ndarray,
+    p: np.ndarray,
+    thr: float,
+    t_targets: np.ndarray,
+    meta: dict[str, list[str]],
 ) -> dict[str, Any]:
-    """Break down detection metrics by word-length buckets, clickbait types, source, and TC."""
-    wc = np.asarray(word_counts, dtype=np.int64)
-    y = np.asarray(y_true, dtype=np.int64).reshape(-1)
-    pred = (np.asarray(probs, dtype=np.float64).reshape(-1) >= threshold).astype(np.int64)
-
+    """Compute Macro-F1 by length buckets (<256, 256-658, 659-1496, >1496), types, and source."""
+    wca, pred = np.asarray(wc), (p >= thr).astype(np.int64)
     buckets = [
-        ("short_<256", wc < 256),
-        ("medium_256_658", (wc >= 256) & (wc <= 658)),
-        ("long_659_1496", (wc > 658) & (wc <= 1496)),
-        ("very_long_>1496", wc > 1496),
+        ("short_<256", wca < 256),
+        ("medium_256_658", (wca >= 256) & (wca <= 658)),
+        ("long_659_1496", (wca > 658) & (wca <= 1496)),
+        ("very_long_>1496", wca > 1496),
     ]
-    by_len: dict[str, Any] = {}
-    for name, mask in buckets:
-        idx = np.where(mask)[0]
-        if len(idx) == 0:
-            by_len[name] = {"n": 0, "macro_f1": None}
-        else:
-            m = classification_metrics(y[idx], pred[idx], [0, 1])
-            by_len[name] = {
-                "n": m["n"],
-                "macro_f1": m["macro_f1"],
-                "clickbait_f1": m["per_class"]["1"]["f1"],
+    by_len = {
+        k: (
+            {"n": 0, "macro_f1": None}
+            if not m.any()
+            else {
+                "n": int(m.sum()),
+                "macro_f1": classification_metrics(y[m], pred[m], [0, 1])["macro_f1"],
             }
-
-    by_type = {}
-    for i, t_name in enumerate(TYPES):
-        idx = np.where(type_targets[:, i] > 0.5)[0]
-        by_type[t_name] = (
-            {"n": 0, "clickbait_recall": None}
-            if len(idx) == 0
-            else {"n": int(len(idx)), "clickbait_recall": float((pred[idx] == 1).mean())}
         )
-
-    return {
-        "by_content_word_length": by_len,
-        "by_clickbait_type": by_type,
-        "by_source": _group_metrics(eval_meta["source"], y, pred),
-        "by_consistency_tc": _group_metrics(eval_meta["consistency_tc"], y, pred),
+        for k, m in buckets
     }
+    by_type = {
+        t: (
+            {"n": 0, "recall": None}
+            if not (t_targets[:, i] > 0.5).any()
+            else {
+                "n": int((t_targets[:, i] > 0.5).sum()),
+                "recall": float((pred[t_targets[:, i] > 0.5] == 1).mean()),
+            }
+        )
+        for i, t in enumerate(TYPES)
+    }
+    src = np.asarray(meta["source"], dtype=object)
+    by_src = {
+        s: {
+            "n": int((src == s).sum()),
+            "macro_f1": classification_metrics(y[src == s], pred[src == s], [0, 1])["macro_f1"],
+        }
+        for s in sorted(set(meta["source"]))
+    }
+    return {"by_length": by_len, "by_type": by_type, "by_source": by_src}
 
 
-class _ListDataset(Dataset):
+class _ListDS(Dataset):
     def __init__(self, items: list[dict[str, Any]]) -> None:
         self.items = items
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, idx: int) -> dict[str, Any]:
-        return self.items[idx]
+    def __getitem__(self, i: int) -> dict[str, Any]:
+        return self.items[i]
 
 
-def _resolve_device(pref: str = "auto") -> torch.device:
-    if pref == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return torch.device(pref)
-
-
-def _autocast(device: torch.device, precision: str):
-    if device.type != "cuda" or precision == "fp32":
-        return torch.amp.autocast(device_type=device.type, enabled=False)
-    dtype = torch.bfloat16 if precision == "bf16" else torch.float16
-    return torch.amp.autocast(device_type="cuda", dtype=dtype, enabled=True)
-
-
-def _to_device(batch: dict[str, Any], device: torch.device) -> dict[str, Any]:
-    out = {}
-    for k, v in batch.items():
-        if isinstance(v, torch.Tensor):
-            out[k] = v.to(device, non_blocking=True)
-        elif isinstance(v, dict):
-            out[k] = {
-                dk: dv.to(device, non_blocking=True) if isinstance(dv, torch.Tensor) else dv
-                for dk, dv in v.items()
-            }
-        else:
-            out[k] = v
-    return out
-
-
-def _seed_train(seed: int, deterministic: bool) -> None:
-    if deterministic:
-        seed_everything(seed)
-    else:
-        random.seed(seed)
-        np.random.seed(seed)
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
-
-
-def _encode_sample_text(
-    title: str,
-    content: str,
-    *,
-    aid: str,
+def _encode_split(
+    ds: TextClickbaitDataset,
     cfg: dict[str, Any],
-    tokenizer: Any,
-    seg_fn: Callable[[str], str],
-    bm25: TrainFittedBM25 | None = None,
-    rpr_cache: dict[str, dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    exp_id = cfg["experiment_id"]
-    tcfg = cfg["text"]
-    strat = tcfg["strategy"]
-    max_len = int(tcfg["max_length"])
-    max_title = int(tcfg["max_title_tokens"])
-    head_ratio = float(tcfg["head_ratio"])
-    use_e5 = bool(tcfg["use_e5_prefix"])
-
-    raw_t, raw_c = normalize_text(title), normalize_text(content)
-    title_txt = format_e5(seg_fn(raw_t), role="query", use_prefix=use_e5)
-
-    def _select_body(budget_toks: int) -> str:
-        if strat == "lead_plus_rpr":
-            return select_lead_plus_rpr(
-                raw_t,
-                raw_c,
-                lead_words=int(tcfg.get("lead_words", 40)),
-                window_words=int(tcfg["passage_words"]),
-            )
-        if strat in ("rpr_bm25", "rpr_e5"):
-            cached = (rpr_cache or {}).get(aid)
-            if strat == "rpr_e5" and cached is None:
-                raise ValueError(f"Missing dense RPR cache entry for '{aid}'")
-            return select_relevant_passages(
-                raw_t,
-                raw_c,
-                budget_tokens=budget_toks,
-                tokenizer=tokenizer,
-                scores=cached["scores"] if cached else None,
-                bm25=bm25,
-                passage_words=int(tcfg["passage_words"]),
-                overlap_words=int(tcfg["passage_overlap_words"]),
-                passages_override=cached.get("passages") if cached else None,
-            )
-        return raw_c
-
-    if exp_id in ("d2_1_frozen_title", "d2_2_finetune_title"):
-        t_ids = tokenizer.encode(title_txt, add_special_tokens=False)
-        seq, st = encode_single(t_ids, tokenizer=tokenizer, max_length=max_len)
-        return {"input_ids": seq}, st
-
-    if exp_id == "d2_3_concat":
-        t_ids = tokenizer.encode(title_txt, add_special_tokens=False)
-        body = _select_body(max(16, max_len - min(len(t_ids), max_title) - 3))
-        c_ids = tokenizer.encode(seg_fn(body), add_special_tokens=False)
-        seq, st = encode_pair(
-            t_ids,
-            c_ids,
-            tokenizer=tokenizer,
-            max_length=max_len,
-            max_title_tokens=max_title,
-            strategy="head_tail" if strat == "head_tail" else "head_only",
-            head_ratio=head_ratio,
-        )
-        return {"input_ids": seq}, st
-
-    if exp_id == "d2_4_dual_encoder":
-        t_ids = tokenizer.encode(title_txt, add_special_tokens=False)
-        body = _select_body(max(16, max_len - 2))
-        c_ids = tokenizer.encode(
-            format_e5(seg_fn(body), role="passage", use_prefix=use_e5), add_special_tokens=False
-        )
-        t_seq, t_st = encode_single(t_ids, tokenizer=tokenizer, max_length=max_title + 2)
-        c_seq, c_st = encode_single(
-            c_ids,
-            tokenizer=tokenizer,
-            max_length=max_len,
-            strategy="head_tail" if strat == "head_tail" else "head_only",
-            head_ratio=head_ratio,
-        )
-        st = {
-            "effective_tokens": t_st["effective_tokens"] + c_st["effective_tokens"],
-            "truncated": c_st["truncated"],
-        }
-        return {"title_input_ids": t_seq, "content_input_ids": c_seq}, st
-
-    t_ids = tokenizer.encode(title_txt, add_special_tokens=False)
-    c_ids = tokenizer.encode(seg_fn(raw_c), add_special_tokens=False)
-    t_seq, _ = encode_single(t_ids, tokenizer=tokenizer, max_length=max_title + 2)
-    chunks, st = encode_chunks(
-        t_ids,
-        c_ids,
-        tokenizer=tokenizer,
-        chunk_length=int(tcfg["chunk_length"]),
-        max_chunks=int(tcfg["max_chunks"]),
-        chunk_stride=int(tcfg["chunk_stride"]),
-        max_title_tokens=max_title,
-        title_aware=bool(tcfg["title_aware_chunks"]),
+    tok: Any,
+    bm25: BM25Scorer | None,
+    rpr: dict[str, Any],
+) -> tuple[_ListDS, dict[str, float]]:
+    exp, tc = cfg["experiment_id"], cfg["text"]
+    strat, max_len, max_t = tc["strategy"], int(tc["max_length"]), int(tc["max_title_tokens"])
+    seg, use_e5, hr = (
+        word_segmenter(bool(tc["word_segment"])),
+        bool(tc["use_e5_prefix"]),
+        float(tc["head_ratio"]),
     )
-    return {"title_input_ids": t_seq, "chunk_input_ids": chunks}, st
+    t0, items, effs, truncs = time.perf_counter(), [], [], []
 
-
-def _prepare_split(
-    dataset: TextClickbaitDataset,
-    *,
-    cfg: dict[str, Any],
-    tokenizer: Any,
-    seg_fn: Callable[[str], str],
-    bm25: TrainFittedBM25 | None = None,
-    rpr_cache: dict[str, dict[str, Any]] | None = None,
-) -> tuple[_ListDataset, dict[str, float]]:
-    t0 = time.perf_counter()
-    items, stats = [], []
-    for i in range(len(dataset)):
-        s = dataset[i]
-        enc, st = _encode_sample_text(
-            s["title"],
-            s["content"],
-            aid=s["article_id"],
-            cfg=cfg,
-            tokenizer=tokenizer,
-            seg_fn=seg_fn,
-            bm25=bm25,
-            rpr_cache=rpr_cache,
-        )
-        stats.append(st)
-        items.append(
-            {
-                "article_id": s["article_id"],
-                "word_count": len(normalize_text(s["content"]).split()),
-                "encoded": enc,
-                "targets": s["targets"],
-                "masks": s["masks"],
-            }
-        )
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    eff = np.asarray([x["effective_tokens"] for x in stats], dtype=np.float64)
-    trunc = np.asarray([1.0 if x["truncated"] else 0.0 for x in stats], dtype=np.float64)
-    summary = {
-        "effective_tokens_mean": float(eff.mean()) if len(eff) else 0.0,
-        "effective_tokens_p95": float(np.percentile(eff, 95)) if len(eff) else 0.0,
-        "truncation_rate": float(trunc.mean()) if len(trunc) else 0.0,
-        "preprocessing_ms_per_article": float(elapsed_ms / max(1, len(items))),
-    }
-    return _ListDataset(items), summary
-
-
-def _make_embedding_dataset(ds: TextClickbaitDataset, emb: torch.Tensor) -> _ListDataset:
-    items = []
     for i in range(len(ds)):
         s = ds[i]
+        rt, rc = normalize_text(s["title"]), normalize_text(s["content"])
+        t_ids = tok.encode(format_e5(seg(rt), "query", use_e5), add_special_tokens=False)
+        if exp == "d2_2_finetune_title":
+            seq, eff, tr = encode_single(t_ids, tok, max_len)
+            enc: dict[str, Any] = {"input_ids": seq}
+        elif exp == "d2_3_concat":
+            body = rc
+            if strat in ("rpr_bm25", "rpr_e5"):
+                c = rpr.get(s["article_id"])
+                if strat == "rpr_e5" and c is None:
+                    raise ValueError(f"Missing RPR E5 cache for {s['article_id']}")
+                body = select_rpr(
+                    rt,
+                    rc,
+                    budget=max(16, max_len - min(len(t_ids), max_t) - 3),
+                    tok=tok,
+                    scores=c["scores"] if c else None,
+                    bm25=bm25,
+                    passages=c["passages"] if c else None,
+                )
+            c_ids = tok.encode(seg(body), add_special_tokens=False)
+            seq, eff, tr = encode_pair(
+                t_ids,
+                c_ids,
+                tok,
+                max_len,
+                max_t,
+                "head_tail" if strat == "head_tail" else "head_only",
+                hr,
+            )
+            enc = {"input_ids": seq}
+        elif exp == "d2_4_dual_encoder":
+            t_seq, teff, _ = encode_single(t_ids, tok, max_t + 2)
+            c_ids = tok.encode(format_e5(seg(rc), "passage", use_e5), add_special_tokens=False)
+            c_seq, ceff, tr = encode_single(
+                c_ids, tok, max_len, "head_tail" if strat == "head_tail" else "head_only", hr
+            )
+            enc, eff = {"title_input_ids": t_seq, "content_input_ids": c_seq}, teff + ceff
+        else:
+            t_seq, _, _ = encode_single(t_ids, tok, max_t + 2)
+            c_ids = tok.encode(seg(rc), add_special_tokens=False)
+            chunks, eff, tr = encode_chunks(
+                t_ids,
+                c_ids,
+                tok,
+                int(tc["chunk_length"]),
+                int(tc["max_chunks"]),
+                int(tc["chunk_stride"]),
+                max_t,
+            )
+            enc = {"title_input_ids": t_seq, "chunk_input_ids": chunks}
+
+        effs.append(eff)
+        truncs.append(float(tr))
         items.append(
             {
                 "article_id": s["article_id"],
-                "word_count": len(normalize_text(s["content"]).split()),
-                "encoded": {"embeddings": emb[i]},
+                "wc": len(rc.split()),
+                "enc": enc,
                 "targets": s["targets"],
                 "masks": s["masks"],
             }
         )
-    return _ListDataset(items)
+
+    ms = (time.perf_counter() - t0) * 1000.0
+    return _ListDS(items), {
+        "effective_tokens_mean": float(np.mean(effs)) if effs else 0.0,
+        "effective_tokens_p95": float(np.percentile(effs, 95)) if effs else 0.0,
+        "truncation_rate": float(np.mean(truncs)) if truncs else 0.0,
+        "preprocessing_ms_per_article": float(ms / max(1, len(items))),
+    }
 
 
-def _make_collate(exp_id: str, pad_id: int, max_chunks: int):
-    def _collate(batch: list[dict[str, Any]]) -> dict[str, Any]:
+def _collate_fn(
+    exp: str, pad_id: int, max_chunks: int
+) -> Callable[[list[dict[str, Any]]], dict[str, Any]]:
+    def _fn(batch: list[dict[str, Any]]) -> dict[str, Any]:
         out: dict[str, Any] = {
             "article_id": [b["article_id"] for b in batch],
-            "word_count": [b["word_count"] for b in batch],
+            "wc": [b["wc"] for b in batch],
             "targets": {
                 k: torch.from_numpy(np.stack([b["targets"][k] for b in batch]))
                 for k in batch[0]["targets"]
@@ -502,316 +309,91 @@ def _make_collate(exp_id: str, pad_id: int, max_chunks: int):
                 for k in batch[0]["masks"]
             },
         }
-        if exp_id in ("d2_1_frozen_title", "d2_2_finetune_title", "d2_3_concat"):
-            if "embeddings" in batch[0]["encoded"]:
-                out["embeddings"] = torch.stack([b["encoded"]["embeddings"] for b in batch])
-            else:
-                ids, mask = pad_1d([b["encoded"]["input_ids"] for b in batch], pad_id)
-                out["input_ids"] = torch.from_numpy(ids)
-                out["attention_mask"] = torch.from_numpy(mask)
-        elif exp_id == "d2_4_dual_encoder":
-            ti, tm = pad_1d([b["encoded"]["title_input_ids"] for b in batch], pad_id)
-            ci, cm = pad_1d([b["encoded"]["content_input_ids"] for b in batch], pad_id)
-            out["title_input_ids"] = torch.from_numpy(ti)
-            out["title_attention_mask"] = torch.from_numpy(tm)
-            out["content_input_ids"] = torch.from_numpy(ci)
-            out["content_attention_mask"] = torch.from_numpy(cm)
-        else:
-            ti, tm = pad_1d([b["encoded"]["title_input_ids"] for b in batch], pad_id)
-            ci, cm, chm = pad_chunks(
-                [b["encoded"]["chunk_input_ids"] for b in batch], pad_id, max_chunks
+        if exp == "d2_1_frozen_title":
+            out["embeddings"] = torch.stack([b["enc"]["embeddings"] for b in batch])
+        elif exp in ("d2_2_finetune_title", "d2_3_concat"):
+            x, m = pad_1d([b["enc"]["input_ids"] for b in batch], pad_id)
+            out["input_ids"], out["attention_mask"] = torch.from_numpy(x), torch.from_numpy(m)
+        elif exp == "d2_4_dual_encoder":
+            ti, tm = pad_1d([b["enc"]["title_input_ids"] for b in batch], pad_id)
+            ci, cm = pad_1d([b["enc"]["content_input_ids"] for b in batch], pad_id)
+            out.update(
+                title_input_ids=torch.from_numpy(ti),
+                title_attention_mask=torch.from_numpy(tm),
+                content_input_ids=torch.from_numpy(ci),
+                content_attention_mask=torch.from_numpy(cm),
             )
-            out["title_input_ids"] = torch.from_numpy(ti)
-            out["title_attention_mask"] = torch.from_numpy(tm)
-            out["chunk_input_ids"] = torch.from_numpy(ci)
-            out["chunk_attention_mask"] = torch.from_numpy(cm)
-            out["chunk_mask"] = torch.from_numpy(chm)
+        else:
+            ti, tm = pad_1d([b["enc"]["title_input_ids"] for b in batch], pad_id)
+            ci, cm, chm = pad_chunks(
+                [b["enc"]["chunk_input_ids"] for b in batch], pad_id, max_chunks
+            )
+            out.update(
+                title_input_ids=torch.from_numpy(ti),
+                title_attention_mask=torch.from_numpy(tm),
+                chunk_input_ids=torch.from_numpy(ci),
+                chunk_attention_mask=torch.from_numpy(cm),
+                chunk_mask=torch.from_numpy(chm),
+            )
         return out
 
-    return _collate
+    return _fn
+
+
+def _to_dev(b: dict[str, Any], dev: torch.device) -> dict[str, Any]:
+    return {
+        k: (
+            v.to(dev)
+            if isinstance(v, torch.Tensor)
+            else ({dk: dv.to(dev) for dk, dv in v.items()} if isinstance(v, dict) else v)
+        )
+        for k, v in b.items()
+    }
 
 
 @torch.inference_mode()
-def _extract_online_embeddings(
-    backbone: TextBackbone,
-    prep: _ListDataset,
-    *,
-    pad_id: int,
-    batch_size: int,
-    device: torch.device,
-    precision: str,
-) -> _ListDataset:
-    backbone.to(device).eval()
-    loader = DataLoader(
-        prep,
-        batch_size=batch_size,
-        shuffle=False,
-        collate_fn=_make_collate("d2_2_finetune_title", pad_id, 1),
-    )
-    vecs = []
-    for batch in loader:
-        b = _to_device(batch, device)
-        with _autocast(device, precision):
-            vecs.append(backbone(b["input_ids"], b["attention_mask"]).float().cpu())
-    stacked = torch.cat(vecs, dim=0)
-    return _ListDataset(
-        [{**item, "encoded": {"embeddings": stacked[i]}} for i, item in enumerate(prep.items)]
-    )
-
-
-@torch.inference_mode()
-def _predict_loader(
-    model: nn.Module, loader: DataLoader, device: torch.device, precision: str
-) -> dict[str, Any]:
+def _predict(model: nn.Module, loader: DataLoader, dev: torch.device, fp16: bool) -> dict[str, Any]:
     model.eval()
-    logits, targets, masks, t_targets, ids, wcs = [], [], [], [], [], []
-    if device.type == "cuda":
+    logits, targets, masks, types, ids, wcs = [], [], [], [], [], []
+    if dev.type == "cuda":
         torch.cuda.synchronize()
     t0 = time.perf_counter()
     for batch in loader:
-        b = _to_device(batch, device)
-        with _autocast(device, precision):
-            logits.append(model(b)["detection"].float().cpu())
+        with torch.amp.autocast(device_type=dev.type, dtype=torch.float16, enabled=fp16):
+            logits.append(model(_to_dev(batch, dev))["detection"].float().cpu())
         targets.append(batch["targets"]["detection"])
         masks.append(batch["masks"]["detection"])
-        t_targets.append(batch["targets"]["types"])
+        types.append(batch["targets"]["types"])
         ids.extend(batch["article_id"])
-        wcs.extend(batch["word_count"])
-    if device.type == "cuda":
+        wcs.extend(batch["wc"])
+    if dev.type == "cuda":
         torch.cuda.synchronize()
     sec = max(1e-6, time.perf_counter() - t0)
     return {
-        "article_id": ids,
-        "word_count": wcs,
+        "ids": ids,
+        "wc": wcs,
         "logits": torch.cat(logits),
         "targets": torch.cat(targets),
         "masks": torch.cat(masks),
-        "type_targets": torch.cat(t_targets),
-        "eval_sec": sec,
-        "throughput": float(len(ids) / sec),
+        "types": torch.cat(types),
+        "sec": sec,
+        "throughput": len(ids) / sec,
     }
 
 
-@torch.inference_mode()
-def _measure_bs1_latency(
-    model: nn.Module,
-    prep: _ListDataset,
-    *,
-    exp_id: str,
-    pad_id: int,
-    max_chunks: int,
-    device: torch.device,
-    precision: str,
-    n: int,
-) -> float:
-    count = min(n, len(prep))
-    if count <= 0:
-        return 0.0
-    model.eval()
-    loader = DataLoader(
-        _ListDataset(prep.items[:count]),
-        batch_size=1,
-        shuffle=False,
-        collate_fn=_make_collate(exp_id, pad_id, max_chunks),
+def _prep_d21(ds: TextClickbaitDataset, emb: torch.Tensor) -> _ListDS:
+    return _ListDS(
+        [
+            {
+                "article_id": ds[i]["article_id"],
+                "wc": len(normalize_text(ds[i]["content"]).split()),
+                "enc": {"embeddings": emb[i]},
+                "targets": ds[i]["targets"],
+                "masks": ds[i]["masks"],
+            }
+            for i in range(len(ds))
+        ]
     )
-    for i, batch in enumerate(loader):
-        if i >= 2:
-            break
-        with _autocast(device, precision):
-            model(_to_device(batch, device))
-    if device.type == "cuda":
-        torch.cuda.synchronize()
-    t0 = time.perf_counter()
-    for batch in loader:
-        with _autocast(device, precision):
-            model(_to_device(batch, device))
-    if device.type == "cuda":
-        torch.cuda.synchronize()
-    return float(((time.perf_counter() - t0) * 1000.0) / count)
-
-
-def _make_optimizer(model: nn.Module, cfg: dict[str, Any], total_steps: int):
-    tcfg = cfg["training"]
-    no_decay = ("bias", "LayerNorm.weight", "layer_norm.weight")
-    groups = []
-    for is_head in (False, True):
-        for decay in (True, False):
-            params = [
-                p
-                for name, p in model.named_parameters()
-                if p.requires_grad
-                and (name.startswith(("head.", "attn.", "q_proj.", "k_proj.")) == is_head)
-                and ((not any(nd in name for nd in no_decay)) == decay)
-            ]
-            if params:
-                groups.append(
-                    {
-                        "params": params,
-                        "lr": float(tcfg["head_lr"] if is_head else tcfg["encoder_lr"]),
-                        "weight_decay": float(tcfg["weight_decay"]) if decay else 0.0,
-                    }
-                )
-    opt = torch.optim.AdamW(groups)
-    warmup = max(1, int(total_steps * float(tcfg["warmup_ratio"]))) if total_steps > 1 else 0
-
-    def lr_fn(step: int) -> float:
-        if warmup > 0 and step < warmup:
-            return float(step + 1) / float(warmup)
-        prog = float(step - warmup) / float(max(1, total_steps - warmup))
-        return max(0.0, 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog))))
-
-    return opt, torch.optim.lr_scheduler.LambdaLR(opt, lr_fn)
-
-
-def _train_loop(
-    model: nn.Module,
-    tr_loader: DataLoader,
-    va_loader: DataLoader,
-    *,
-    cfg: dict[str, Any],
-    device: torch.device,
-    precision: str,
-    on_epoch: Callable[[int, int, float, float, torch.optim.Optimizer, bool], None] | None = None,
-) -> dict[str, Any]:
-    """Train with AMP, gradient accumulation, cosine warmup, and early stopping on val F1@0.5."""
-    tcfg = cfg["training"]
-    epochs, accum = int(tcfg["epochs"]), int(tcfg["grad_accum_steps"])
-    opt, sched = _make_optimizer(model, cfg, max(1, math.ceil(len(tr_loader) / accum)) * epochs)
-    scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda" and precision == "fp16"))
-
-    best_f1, best_ep, no_imp, step = -1.0, 0, 0, 0
-    best_state: dict[str, torch.Tensor] | None = None
-    ep_secs: list[float] = []
-    t_start = time.perf_counter()
-
-    for ep in range(1, epochs + 1):
-        t_ep = time.perf_counter()
-        model.train()
-        opt.zero_grad(set_to_none=True)
-        loss_sum = 0.0
-        for bi, batch in enumerate(tr_loader, start=1):
-            b = _to_device(batch, device)
-            with _autocast(device, precision):
-                loss, _ = compute_loss(model(b), b["targets"], b["masks"], task="detection")
-            if not torch.isfinite(loss):
-                raise ValueError(f"Non-finite loss at epoch {ep}, batch {bi}")
-            scaler.scale(loss / accum).backward()
-            loss_sum += float(loss.detach().cpu())
-            if bi % accum == 0 or bi == len(tr_loader):
-                scaler.unscale_(opt)
-                torch.nn.utils.clip_grad_norm_(
-                    [p for p in model.parameters() if p.requires_grad], float(tcfg["max_grad_norm"])
-                )
-                scaler.step(opt)
-                scaler.update()
-                opt.zero_grad(set_to_none=True)
-                sched.step()
-                step += 1
-
-        ep_secs.append(time.perf_counter() - t_ep)
-        va_out = _predict_loader(model, va_loader, device, precision)
-        va_m05 = evaluate_predictions(
-            va_out["logits"], va_out["targets"], va_out["masks"], threshold=0.5
-        )
-        f1_05 = float(va_m05["macro_f1"] or 0.0)
-        improved = f1_05 > best_f1
-        if improved:
-            best_f1, best_ep, no_imp = f1_05, ep, 0
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-        else:
-            no_imp += 1
-        if on_epoch is not None:
-            on_epoch(ep, step, loss_sum / max(1, len(tr_loader)), f1_05, opt, improved)
-        if no_imp >= int(tcfg["early_stopping_patience"]):
-            break
-
-    return {
-        "best_state": best_state,
-        "best_epoch": best_ep,
-        "step": step,
-        "train_sec": time.perf_counter() - t_start,
-        "mean_epoch_sec": float(np.mean(ep_secs)) if ep_secs else 0.0,
-    }
-
-
-def _prepare_train_val(
-    cfg: dict[str, Any],
-    train_ds: TextClickbaitDataset,
-    val_ds: TextClickbaitDataset,
-    *,
-    device: torch.device,
-    precision: str,
-    tokenizer: Any | None = None,
-    backbone: TextBackbone | None = None,
-) -> dict[str, Any]:
-    exp_id, mcfg, tcfg = cfg["experiment_id"], cfg["model"], cfg["training"]
-    eval_bs = int(tcfg["eval_batch_size"])
-    if exp_id == "d2_1_frozen_title" and mcfg.get("feature_cache_dir"):
-        tr_emb, cache_settings = load_cached_title_embeddings(mcfg["feature_cache_dir"], train_ds)
-        va_emb, _ = load_cached_title_embeddings(mcfg["feature_cache_dir"], val_ds)
-        zero_stats = {
-            "effective_tokens_mean": 0.0,
-            "effective_tokens_p95": 0.0,
-            "truncation_rate": 0.0,
-            "preprocessing_ms_per_article": 0.0,
-        }
-        return {
-            "train_prep": _make_embedding_dataset(train_ds, tr_emb),
-            "val_prep": _make_embedding_dataset(val_ds, va_emb),
-            "train_stats": zero_stats,
-            "val_stats": zero_stats,
-            "pad_id": 1,
-            "feat_sec": 0.0,
-            "cache_settings": cache_settings,
-            "embedding_dim": int(tr_emb.shape[-1]),
-        }
-
-    tok = tokenizer or load_hf_tokenizer(mcfg["backbone_id"], mcfg.get("revision"))
-    pad_id = int(tok.pad_token_id) if tok.pad_token_id is not None else 1
-    bm25 = (
-        TrainFittedBM25().fit([train_ds[i]["content"] for i in range(len(train_ds))])
-        if cfg["text"]["strategy"] == "rpr_bm25"
-        else None
-    )
-    rpr_cache = load_rpr_cache(cfg["text"].get("rpr_cache_path"))
-    seg_fn = make_word_segmenter(bool(cfg["text"]["word_segment"]))
-    tr_prep, tr_stats = _prepare_split(
-        train_ds, cfg=cfg, tokenizer=tok, seg_fn=seg_fn, bm25=bm25, rpr_cache=rpr_cache
-    )
-    va_prep, va_stats = _prepare_split(
-        val_ds, cfg=cfg, tokenizer=tok, seg_fn=seg_fn, bm25=bm25, rpr_cache=rpr_cache
-    )
-
-    feat_sec, emb_dim = 0.0, None
-    if exp_id == "d2_1_frozen_title":
-        t_fe = time.perf_counter()
-        enc = backbone or TextBackbone.from_pretrained(
-            mcfg["backbone_id"],
-            revision=mcfg.get("revision"),
-            pooling=mcfg["pooling"],
-            l2_normalize=bool(cfg["text"]["use_e5_prefix"]),
-        )
-        tr_prep = _extract_online_embeddings(
-            enc, tr_prep, pad_id=pad_id, batch_size=eval_bs, device=device, precision=precision
-        )
-        va_prep = _extract_online_embeddings(
-            enc, va_prep, pad_id=pad_id, batch_size=eval_bs, device=device, precision=precision
-        )
-        feat_sec, emb_dim = time.perf_counter() - t_fe, int(enc.hidden_size)
-        del enc
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-
-    return {
-        "train_prep": tr_prep,
-        "val_prep": va_prep,
-        "train_stats": tr_stats,
-        "val_stats": va_stats,
-        "pad_id": pad_id,
-        "feat_sec": feat_sec,
-        "cache_settings": None,
-        "embedding_dim": emb_dim,
-    }
 
 
 def run_experiment(
@@ -822,25 +404,36 @@ def run_experiment(
     tokenizer: Any | None = None,
     backbone: TextBackbone | None = None,
 ) -> dict[str, Any]:
-    """Run one detection experiment on official train/validation splits and write all artifacts."""
-    train_seed = int(cfg.get("train_seed", 42))
-    _seed_train(train_seed, bool(cfg["training"].get("deterministic", False)))
+    """Train one D2.1-D2.5 experiment on train/validation and export contract artifacts."""
+    seed = int(cfg.get("train_seed", 42))
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-    device = _resolve_device(cfg["training"]["device"])
-    precision = cfg["training"]["precision"] if device.type == "cuda" else "fp32"
+    dev = torch.device(
+        "cuda"
+        if torch.cuda.is_available() and cfg["training"]["device"] == "auto"
+        else (cfg["training"]["device"] if cfg["training"]["device"] != "auto" else "cpu")
+    )
+    fp16 = dev.type == "cuda" and cfg["training"]["precision"] == "fp16"
     dcfg, mcfg, tcfg = cfg["data"], cfg["model"], cfg["training"]
-    mdir = Path(dcfg["manifest_dir"])
-    if not mdir.is_absolute():
-        mdir = REPO_ROOT / mdir
+    mdir = (
+        Path(dcfg["manifest_dir"])
+        if Path(dcfg["manifest_dir"]).is_absolute()
+        else REPO_ROOT / dcfg["manifest_dir"]
+    )
+    exp = cfg["experiment_id"]
 
-    train_ds = TextClickbaitDataset(
+    tr_ds = TextClickbaitDataset(
         dataset_root,
         "train",
         manifest_dir=mdir,
         allow_source_csv=bool(dcfg["allow_source_csv"]),
         max_samples=dcfg.get("max_train_samples"),
     )
-    val_ds = TextClickbaitDataset(
+    va_ds = TextClickbaitDataset(
         dataset_root,
         "validation",
         manifest_dir=mdir,
@@ -848,382 +441,296 @@ def run_experiment(
         verify_checksums=False,
         max_samples=dcfg.get("max_val_samples"),
     )
-    bundle = _prepare_train_val(
-        cfg,
-        train_ds,
-        val_ds,
-        device=device,
-        precision=precision,
-        tokenizer=tokenizer,
-        backbone=backbone,
-    )
-    model = build_model(
-        cfg,
-        backbone=None if bundle["embedding_dim"] is not None else backbone,
-        embedding_dim=bundle["embedding_dim"],
-    ).to(device)
+    tok = tokenizer or load_tokenizer(mcfg["backbone_id"], mcfg.get("revision"))
+    pad_id = int(tok.pad_token_id) if tok.pad_token_id is not None else 1
+
+    feat_sec = 0.0
+    if exp == "d2_1_frozen_title":
+        t_fe = time.perf_counter()
+        enc = backbone or TextBackbone.from_pretrained(
+            mcfg["backbone_id"],
+            revision=mcfg.get("revision"),
+            pooling=mcfg["pooling"],
+            l2_norm=bool(cfg["text"]["use_e5_prefix"]),
+        )
+        tr_emb = extract_title_embeddings(
+            tr_ds,
+            enc,
+            tok,
+            max_len=int(cfg["text"]["max_length"]),
+            word_segment=bool(cfg["text"]["word_segment"]),
+            use_e5_prefix=bool(cfg["text"]["use_e5_prefix"]),
+            batch_size=int(tcfg["eval_batch_size"]),
+            device=dev,
+        )
+        va_emb = extract_title_embeddings(
+            va_ds,
+            enc,
+            tok,
+            max_len=int(cfg["text"]["max_length"]),
+            word_segment=bool(cfg["text"]["word_segment"]),
+            use_e5_prefix=bool(cfg["text"]["use_e5_prefix"]),
+            batch_size=int(tcfg["eval_batch_size"]),
+            device=dev,
+        )
+        feat_sec = time.perf_counter() - t_fe
+        tr_prep, va_prep = _prep_d21(tr_ds, tr_emb), _prep_d21(va_ds, va_emb)
+        tr_st = va_st = {
+            "effective_tokens_mean": 0.0,
+            "effective_tokens_p95": 0.0,
+            "truncation_rate": 0.0,
+            "preprocessing_ms_per_article": 0.0,
+        }
+        model = build_model(cfg, emb_dim=int(enc.hidden_size)).to(dev)
+        del enc
+    else:
+        bm25 = (
+            BM25Scorer().fit([tr_ds[i]["content"] for i in range(len(tr_ds))])
+            if cfg["text"]["strategy"] == "rpr_bm25"
+            else None
+        )
+        rpr = load_rpr_cache(cfg["text"].get("rpr_cache_path"))
+        tr_prep, tr_st = _encode_split(tr_ds, cfg, tok, bm25, rpr)
+        va_prep, va_st = _encode_split(va_ds, cfg, tok, bm25, rpr)
+        model = build_model(cfg, backbone=backbone).to(dev)
 
     run_id, run_path, meta = new_run(cfg, output_root)
-    prov = train_ds.provenance
+    prov = tr_ds.provenance
     meta.update(
-        {
-            "experiment_id": cfg["experiment_id"],
-            "train_seed": train_seed,
-            "split_seed": int(cfg["seed"]),
-            "long_text_strategy": cfg["text"]["strategy"],
-            "backbone_id": mcfg["backbone_id"],
-            "backbone_revision": mcfg.get("revision"),
-            "thaw_layers": mcfg.get("thaw_layers"),
-            "feature_cache_settings": bundle["cache_settings"],
-            "dataset_version": prov["dataset_version"],
-            "dataset_csv_mode": prov["csv_mode"],
-            "data_csv_sha256": prov["data_csv_sha256"],
-            "dataset_manifest_sha256": prov["dataset_manifest_sha256"],
-            "split_assignments_sha256": prov["split_assignments_sha256"],
-            "label_schema_sha256": prov["label_schema_sha256"],
-            "label_origin": val_ds.target_origin,
-            "official_benchmark": bool(cfg["evaluation"]["official_benchmark"]),
-            "device": str(device),
-            "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
-            "precision": precision,
-        }
+        experiment_id=exp,
+        train_seed=seed,
+        long_text_strategy=cfg["text"]["strategy"],
+        backbone_id=mcfg["backbone_id"],
+        dataset_version=prov["dataset_version"],
+        dataset_csv_mode=prov["csv_mode"],
+        data_csv_sha256=prov["data_csv_sha256"],
+        dataset_manifest_sha256=prov["dataset_manifest_sha256"],
+        split_assignments_sha256=prov["split_assignments_sha256"],
+        label_schema_sha256=prov["label_schema_sha256"],
+        label_origin=va_ds.target_origin,
+        device=str(dev),
+        gpu_name=torch.cuda.get_device_name(0) if dev.type == "cuda" else "cpu",
     )
     write_json(run_path / "run.json", meta)
     events = run_path / "events.jsonl"
-    log_event(
-        events,
-        event="start",
-        run_id=run_id,
-        experiment_id=cfg["experiment_id"],
-        train_seed=train_seed,
-    )
 
-    exp_id, max_chunks = cfg["experiment_id"], int(cfg["text"]["max_chunks"])
-    collate = _make_collate(exp_id, bundle["pad_id"], max_chunks)
-    workers = int(tcfg["num_workers"]) if device.type == "cuda" else 0
+    collate = _collate_fn(exp, pad_id, int(cfg["text"]["max_chunks"]))
     tr_loader = DataLoader(
-        bundle["train_prep"],
+        tr_prep,
         batch_size=int(tcfg["batch_size"]),
         shuffle=True,
-        num_workers=workers,
-        pin_memory=(device.type == "cuda"),
-        generator=torch.Generator().manual_seed(train_seed),
+        generator=torch.Generator().manual_seed(seed),
         collate_fn=collate,
     )
     va_loader = DataLoader(
-        bundle["val_prep"],
-        batch_size=int(tcfg["eval_batch_size"]),
-        shuffle=False,
-        num_workers=workers,
-        pin_memory=(device.type == "cuda"),
-        collate_fn=collate,
+        va_prep, batch_size=int(tcfg["eval_batch_size"]), shuffle=False, collate_fn=collate
     )
 
-    ckpt_dir = Path(output_root) / "checkpoints" / run_id
-    res_dir = Path(output_root) / "results" / run_id
-    best_ckpt, last_ckpt = ckpt_dir / "best.pt", ckpt_dir / "last.pt"
+    epochs, accum = int(tcfg["epochs"]), int(tcfg["grad_accum_steps"])
+    total_steps = max(1, math.ceil(len(tr_loader) / accum)) * epochs
+    head_p = [
+        p
+        for n, p in model.named_parameters()
+        if p.requires_grad and n.startswith(("head.", "q_proj.", "k_proj."))
+    ]
+    enc_p = [
+        p
+        for n, p in model.named_parameters()
+        if p.requires_grad and not n.startswith(("head.", "q_proj.", "k_proj."))
+    ]
+    opt = torch.optim.AdamW(
+        [
+            g
+            for g in (
+                {"params": enc_p, "lr": float(tcfg["encoder_lr"])},
+                {"params": head_p, "lr": float(tcfg["head_lr"])},
+            )
+            if g["params"]
+        ],
+        weight_decay=float(tcfg["weight_decay"]),
+    )
+    warmup = max(1, int(total_steps * float(tcfg["warmup_ratio"]))) if total_steps > 1 else 0
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt,
+        lambda st: (
+            (st + 1) / warmup
+            if warmup and st < warmup
+            else max(
+                0.0,
+                0.5
+                * (
+                    1.0 + math.cos(math.pi * min(1.0, (st - warmup) / max(1, total_steps - warmup)))
+                ),
+            )
+        ),
+    )
+    scaler = torch.amp.GradScaler("cuda", enabled=fp16)
 
-    def _on_epoch(ep, step, tr_loss, val_f1, opt, improved):
+    ckpt_dir, res_dir = (
+        Path(output_root) / "checkpoints" / run_id,
+        Path(output_root) / "results" / run_id,
+    )
+    best_ckpt, last_ckpt = ckpt_dir / "best.pt", ckpt_dir / "last.pt"
+    if dev.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+
+    best_f1, best_ep, bad, step = -1.0, 0, 0, 0
+    t_tr = time.perf_counter()
+    for ep in range(1, epochs + 1):
+        model.train()
+        opt.zero_grad(set_to_none=True)
+        loss_sum = 0.0
+        for bi, batch in enumerate(tr_loader, 1):
+            b = _to_dev(batch, dev)
+            with torch.amp.autocast(device_type=dev.type, dtype=torch.float16, enabled=fp16):
+                loss, _ = compute_loss(model(b), b["targets"], b["masks"], task="detection")
+            scaler.scale(loss / accum).backward()
+            loss_sum += float(loss.detach().cpu())
+            if bi % accum == 0 or bi == len(tr_loader):
+                scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                scaler.step(opt)
+                scaler.update()
+                opt.zero_grad(set_to_none=True)
+                sched.step()
+                step += 1
+
+        va_out = _predict(model, va_loader, dev, fp16)
+        f1_05 = float(
+            eval_metrics(va_out["logits"], va_out["targets"], va_out["masks"], 0.5)["macro_f1"]
+            or 0.0
+        )
         log_event(
-            events, event="epoch", step=step, epoch=ep, train_loss=tr_loss, val_macro_f1_05=val_f1
+            events,
+            event="epoch",
+            step=step,
+            epoch=ep,
+            train_loss=loss_sum / max(1, len(tr_loader)),
+            val_macro_f1_05=f1_05,
         )
         save_checkpoint(last_ckpt, model, opt, metadata=meta, step=step, config=cfg)
-        if improved:
+        if f1_05 > best_f1:
+            best_f1, best_ep, bad = f1_05, ep, 0
             save_checkpoint(best_ckpt, model, opt, metadata=meta, step=step, config=cfg)
+        else:
+            bad += 1
+            if bad >= int(tcfg["early_stopping_patience"]):
+                break
 
-    if device.type == "cuda":
-        torch.cuda.reset_peak_memory_stats()
-    tr_info = _train_loop(
-        model, tr_loader, va_loader, cfg=cfg, device=device, precision=precision, on_epoch=_on_epoch
-    )
-    peak_vram = (
-        float(torch.cuda.max_memory_allocated() / (1024**2)) if device.type == "cuda" else 0.0
-    )
-
+    train_sec = time.perf_counter() - t_tr + feat_sec
+    vram_mb = float(torch.cuda.max_memory_allocated() / (1024**2)) if dev.type == "cuda" else 0.0
     load_checkpoint(
         best_ckpt,
         model,
         expected_split_sha256=prov["split_assignments_sha256"],
         expected_schema_sha256=prov["label_schema_sha256"],
     )
-    final_va = _predict_loader(model, va_loader, device, precision)
-    ecfg = cfg["evaluation"]
-    best_thr = (
-        tune_threshold(final_va["logits"], final_va["targets"], final_va["masks"])
-        if ecfg["tune_threshold"]
-        else 0.5
-    )
-    thr_path = best_ckpt.with_name("thresholds.json")
+    final = _predict(model, va_loader, dev, fp16)
+    thr = tune_threshold(final["logits"], final["targets"], final["masks"])
     write_json(
-        thr_path,
+        best_ckpt.with_name("thresholds.json"),
         {
             "run_id": run_id,
             "selected_on": "validation",
-            "detection": best_thr,
+            "detection": thr,
             "split_assignments_sha256": prov["split_assignments_sha256"],
             "label_schema_sha256": prov["label_schema_sha256"],
         },
     )
 
-    m_05 = evaluate_predictions(
-        final_va["logits"], final_va["targets"], final_va["masks"], threshold=0.5
-    )
-    m_tuned = evaluate_predictions(
-        final_va["logits"], final_va["targets"], final_va["masks"], threshold=best_thr
-    )
-    lat_ms = _measure_bs1_latency(
-        model,
-        bundle["val_prep"],
-        exp_id=exp_id,
-        pad_id=bundle["pad_id"],
-        max_chunks=max_chunks,
-        device=device,
-        precision=precision,
-        n=int(ecfg["benchmark_latency_samples"]),
-    )
-    records = [
+    m05 = eval_metrics(final["logits"], final["targets"], final["masks"], 0.5)
+    mt = eval_metrics(final["logits"], final["targets"], final["masks"], thr)
+    recs = [
         prediction_record(
             aid,
-            {"detection": final_va["logits"]},
+            {"detection": final["logits"]},
             i,
             run_id=run_id,
             dataset_version=prov["dataset_version"],
             split="validation",
             task="detection",
-            label_origin=val_ds.target_origin,
-            detection_threshold=best_thr,
+            label_origin=va_ds.target_origin,
+            detection_threshold=thr,
         )
-        for i, aid in enumerate(final_va["article_id"])
+        for i, aid in enumerate(final["ids"])
     ]
-    write_predictions(res_dir / "predictions.jsonl", records, final_va["article_id"])
+    write_predictions(res_dir / "predictions.jsonl", recs, final["ids"])
 
     payload = {
         "format_version": "1.0",
         "run_id": run_id,
-        "experiment_id": exp_id,
-        "train_seed": train_seed,
+        "experiment_id": exp,
+        "train_seed": seed,
         "backbone_id": mcfg["backbone_id"],
         "long_text_strategy": cfg["text"]["strategy"],
         "split": "validation",
-        "label_origin": val_ds.target_origin,
-        "official_benchmark": bool(ecfg["official_benchmark"]),
-        "n": len(records),
-        "detection_threshold": best_thr,
-        "fixed_0_5": m_05,
-        "tuned_on_validation": m_tuned,
-        "metrics": {"detection": m_tuned},
-        "error_analysis": stratified_error_analysis(
-            word_counts=final_va["word_count"],
-            y_true=final_va["targets"].numpy(),
-            probs=final_va["logits"].sigmoid().numpy(),
-            threshold=best_thr,
-            type_targets=final_va["type_targets"].numpy(),
-            eval_meta=load_eval_metadata(val_ds),
+        "label_origin": va_ds.target_origin,
+        "official_benchmark": bool(cfg["evaluation"]["official_benchmark"]),
+        "n": len(recs),
+        "detection_threshold": thr,
+        "fixed_0_5": m05,
+        "tuned_on_validation": mt,
+        "metrics": {"detection": mt},
+        "error_analysis": error_breakdown(
+            final["wc"],
+            final["targets"].numpy(),
+            final["logits"].sigmoid().numpy(),
+            thr,
+            final["types"].numpy(),
+            eval_metadata(va_ds),
         ),
         "compute_profile": {
-            "device": str(device),
             "gpu_name": meta["gpu_name"],
-            "precision": precision,
-            "train_time_total_sec": float(tr_info["train_sec"] + bundle["feat_sec"]),
-            "train_time_per_epoch_sec": tr_info["mean_epoch_sec"],
-            "best_epoch": tr_info["best_epoch"],
-            "peak_vram_mb": peak_vram,
-            "eval_throughput_articles_per_sec": final_va["throughput"],
-            "eval_latency_ms_per_article_bs1": lat_ms,
-            "total_params": int(sum(p.numel() for p in model.parameters())),
-            "trainable_params": int(sum(p.numel() for p in model.parameters() if p.requires_grad)),
-            "train_tokens": bundle["train_stats"],
-            "val_tokens": bundle["val_stats"],
+            "train_time_total_sec": float(train_sec),
+            "best_epoch": best_ep,
+            "peak_vram_mb": vram_mb,
+            "eval_ms_per_article": float(final["sec"] * 1000.0 / max(1, len(recs))),
+            "eval_throughput": float(final["throughput"]),
+            "trainable_params": sum(p.numel() for p in model.parameters() if p.requires_grad),
+            "train_tokens": tr_st,
+            "val_tokens": va_st,
         },
     }
     write_json(res_dir / "metrics.json", payload)
-    log_event(
-        events,
-        event="complete",
-        step=tr_info["step"],
-        val_macro_f1_05=m_05["macro_f1"],
-        val_macro_f1=m_tuned["macro_f1"],
-        peak_vram_mb=peak_vram,
-    )
     return {
         "run_id": run_id,
         "best_checkpoint": str(best_ckpt),
-        "thresholds_path": str(thr_path),
         "metrics_path": str(res_dir / "metrics.json"),
-        "predictions_path": str(res_dir / "predictions.jsonl"),
-        "val_macro_f1_05": m_05["macro_f1"],
-        "val_macro_f1": m_tuned["macro_f1"],
-        "val_roc_auc": m_tuned["roc_auc"],
-        "best_threshold": best_thr,
+        "val_macro_f1_05": m05["macro_f1"],
+        "val_macro_f1": mt["macro_f1"],
+        "best_threshold": thr,
     }
-
-
-def run_source_folds(
-    cfg: dict[str, Any],
-    *,
-    dataset_root: str | Path,
-    output_dir: str | Path,
-    seeds: Sequence[int] = (42,),
-    tokenizer: Any | None = None,
-    backbone_factory: Callable[[], TextBackbone] | None = None,
-) -> dict[str, Any]:
-    """Run source-held-out CV strictly on `train + validation` (test split stays untouched)."""
-    folds = cfg.get("source_folds")
-    if not folds:
-        raise ValueError("Config is missing `source_folds` mapping")
-    device = _resolve_device(cfg["training"]["device"])
-    precision = cfg["training"]["precision"] if device.type == "cuda" else "fp32"
-    dcfg, tcfg = cfg["data"], cfg["training"]
-    mdir = Path(dcfg["manifest_dir"])
-    if not mdir.is_absolute():
-        mdir = REPO_ROOT / mdir
-
-    train_ds = TextClickbaitDataset(
-        dataset_root,
-        "train",
-        manifest_dir=mdir,
-        allow_source_csv=bool(dcfg["allow_source_csv"]),
-        max_samples=dcfg.get("max_train_samples"),
-    )
-    val_ds = TextClickbaitDataset(
-        dataset_root,
-        "validation",
-        manifest_dir=mdir,
-        allow_source_csv=bool(dcfg["allow_source_csv"]),
-        verify_checksums=False,
-        max_samples=dcfg.get("max_val_samples"),
-    )
-    pool_sources = np.asarray(
-        load_eval_metadata(train_ds)["source"] + load_eval_metadata(val_ds)["source"], dtype=object
-    )
-    bundle = _prepare_train_val(
-        cfg,
-        train_ds,
-        val_ds,
-        device=device,
-        precision=precision,
-        tokenizer=tokenizer,
-        backbone=backbone_factory() if backbone_factory else None,
-    )
-    pool_items = bundle["train_prep"].items + bundle["val_prep"].items
-
-    fold_names = list(folds)
-    exp_id, max_chunks = cfg["experiment_id"], int(cfg["text"]["max_chunks"])
-    collate = _make_collate(exp_id, bundle["pad_id"], max_chunks)
-    per_fold: dict[str, Any] = {}
-
-    for i, test_fold in enumerate(fold_names):
-        val_fold = fold_names[(i + 1) % len(fold_names)]
-        te_mask = np.isin(pool_sources, folds[test_fold])
-        va_mask = np.isin(pool_sources, folds[val_fold])
-        tr_mask = ~(te_mask | va_mask)
-        if not (tr_mask.any() and va_mask.any() and te_mask.any()):
-            continue
-
-        tr_sub = _ListDataset([pool_items[idx] for idx in np.where(tr_mask)[0]])
-        va_sub = _ListDataset([pool_items[idx] for idx in np.where(va_mask)[0]])
-        te_sub = _ListDataset([pool_items[idx] for idx in np.where(te_mask)[0]])
-        va_loader = DataLoader(
-            va_sub, batch_size=int(tcfg["eval_batch_size"]), shuffle=False, collate_fn=collate
-        )
-        te_loader = DataLoader(
-            te_sub, batch_size=int(tcfg["eval_batch_size"]), shuffle=False, collate_fn=collate
-        )
-
-        fold_runs = []
-        for s in seeds:
-            _seed_train(int(s), bool(tcfg.get("deterministic", False)))
-            tr_loader = DataLoader(
-                tr_sub,
-                batch_size=int(tcfg["batch_size"]),
-                shuffle=True,
-                generator=torch.Generator().manual_seed(int(s)),
-                collate_fn=collate,
-            )
-            bb = (
-                backbone_factory()
-                if (backbone_factory and bundle["embedding_dim"] is None)
-                else None
-            )
-            model = build_model(cfg, backbone=bb, embedding_dim=bundle["embedding_dim"]).to(device)
-            info = _train_loop(
-                model, tr_loader, va_loader, cfg=cfg, device=device, precision=precision
-            )
-            model.load_state_dict(info["best_state"])
-            va_out = _predict_loader(model, va_loader, device, precision)
-            thr = tune_threshold(va_out["logits"], va_out["targets"], va_out["masks"])
-            te_out = _predict_loader(model, te_loader, device, precision)
-            m = evaluate_predictions(
-                te_out["logits"], te_out["targets"], te_out["masks"], threshold=thr
-            )
-            fold_runs.append(
-                {
-                    "seed": int(s),
-                    "threshold": thr,
-                    "macro_f1": m["macro_f1"],
-                    "clickbait_f1": m["per_class"]["1"]["f1"],
-                    "pr_auc": m["pr_auc"],
-                    "roc_auc": m["roc_auc"],
-                }
-            )
-        per_fold[test_fold] = {
-            "sources": folds[test_fold],
-            "n_held_out": len(te_sub),
-            "macro_f1_mean": float(np.mean([r["macro_f1"] for r in fold_runs])),
-            "clickbait_f1_mean": float(np.mean([r["clickbait_f1"] for r in fold_runs])),
-            "pr_auc_mean": float(
-                np.mean([r["pr_auc"] for r in fold_runs if r["pr_auc"] is not None])
-            ),
-            "per_seed": fold_runs,
-        }
-
-    macro_vals = [v["macro_f1_mean"] for v in per_fold.values()]
-    cb_vals = [v["clickbait_f1_mean"] for v in per_fold.values()]
-    summary = {
-        "mode": "source_folds_diagnostic",
-        "split_pool": "train+validation",
-        "experiment_id": exp_id,
-        "backbone_id": cfg["model"]["backbone_id"],
-        "long_text_strategy": cfg["text"]["strategy"],
-        "official_benchmark": False,
-        "mean_over_folds": {
-            "macro_f1": float(np.mean(macro_vals)) if macro_vals else None,
-            "macro_f1_std": float(np.std(macro_vals)) if macro_vals else None,
-            "clickbait_f1": float(np.mean(cb_vals)) if cb_vals else None,
-        },
-        "per_fold": per_fold,
-    }
-    out_path = Path(output_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-    write_json(out_path / "source_folds_metrics.json", summary)
-    return summary
 
 
 def evaluate_frozen(
-    checkpoint_path: str | Path,
+    ckpt_path: str | Path,
     *,
     dataset_root: str | Path,
     output_dir: str | Path,
     split: str = "test",
     gold_csv: str | Path | None = None,
     allow_pseudo_test: bool = False,
-    rpr_cache_path: str | Path | None = None,
+    rpr_cache: str | Path | None = None,
     manifest_dir: str | Path | None = None,
-    device_pref: str = "auto",
     tokenizer: Any | None = None,
     backbone: TextBackbone | None = None,
 ) -> dict[str, Any]:
-    """Evaluate a frozen checkpoint and its companion `thresholds.json` without re-tuning."""
-    ckpt = Path(checkpoint_path)
+    """Evaluate a frozen checkpoint and its `thresholds.json` on gold or pseudo-test."""
+    ckpt = Path(ckpt_path)
     state = torch.load(ckpt, map_location="cpu", weights_only=True)
     cfg, meta = state["config"], state["metadata"]
-    thr_path = ckpt.with_name("thresholds.json")
-    thr_doc = json.loads(thr_path.read_text(encoding="utf-8"))
-    frozen_thr = float(thr_doc["detection"])
+    thr_doc = json.loads(ckpt.with_name("thresholds.json").read_text(encoding="utf-8"))
+    thr = float(thr_doc["detection"])
+    mdir = (
+        Path(manifest_dir)
+        if manifest_dir
+        else (
+            Path(cfg["data"]["manifest_dir"])
+            if Path(cfg["data"]["manifest_dir"]).is_absolute()
+            else REPO_ROOT / cfg["data"]["manifest_dir"]
+        )
+    )
 
-    mdir = Path(manifest_dir) if manifest_dir else Path(cfg["data"]["manifest_dir"])
-    if not mdir.is_absolute():
-        mdir = REPO_ROOT / mdir
     ds = TextClickbaitDataset(
         dataset_root,
         split,
@@ -1233,50 +740,52 @@ def evaluate_frozen(
         gold_csv=gold_csv,
     )
     prov = ds.provenance
-    if thr_doc["split_assignments_sha256"] != prov["split_assignments_sha256"]:
-        raise ValueError("thresholds.json split_assignments_sha256 mismatch")
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    fp16 = dev.type == "cuda" and cfg["training"]["precision"] == "fp16"
+    tok = tokenizer or load_tokenizer(cfg["model"]["backbone_id"], cfg["model"].get("revision"))
+    pad_id, exp = (int(tok.pad_token_id) if tok.pad_token_id is not None else 1), cfg[
+        "experiment_id"
+    ]
 
-    device = _resolve_device(device_pref)
-    precision = cfg["training"]["precision"] if device.type == "cuda" else "fp32"
-    tok = tokenizer or load_hf_tokenizer(cfg["model"]["backbone_id"], cfg["model"].get("revision"))
-    pad_id = int(tok.pad_token_id) if tok.pad_token_id is not None else 1
-    bm25 = None
-    if cfg["text"]["strategy"] == "rpr_bm25":
-        tr_ds = TextClickbaitDataset(
-            dataset_root,
-            "train",
-            manifest_dir=mdir,
-            verify_checksums=False,
-            allow_source_csv=bool(cfg["data"]["allow_source_csv"]),
-        )
-        bm25 = TrainFittedBM25().fit([tr_ds[i]["content"] for i in range(len(tr_ds))])
-
-    prep, tok_stats = _prepare_split(
-        ds,
-        cfg=cfg,
-        tokenizer=tok,
-        seg_fn=make_word_segmenter(bool(cfg["text"]["word_segment"])),
-        bm25=bm25,
-        rpr_cache=load_rpr_cache(rpr_cache_path or cfg["text"].get("rpr_cache_path")),
-    )
-    exp_id = cfg["experiment_id"]
-    if exp_id == "d2_1_frozen_title":
+    if exp == "d2_1_frozen_title":
         enc = backbone or TextBackbone.from_pretrained(
             cfg["model"]["backbone_id"],
             revision=cfg["model"].get("revision"),
             pooling=cfg["model"]["pooling"],
-            l2_normalize=bool(cfg["text"]["use_e5_prefix"]),
+            l2_norm=bool(cfg["text"]["use_e5_prefix"]),
         )
-        prep = _extract_online_embeddings(
+        emb = extract_title_embeddings(
+            ds,
             enc,
-            prep,
-            pad_id=pad_id,
+            tok,
+            max_len=int(cfg["text"]["max_length"]),
+            word_segment=bool(cfg["text"]["word_segment"]),
+            use_e5_prefix=bool(cfg["text"]["use_e5_prefix"]),
             batch_size=int(cfg["training"]["eval_batch_size"]),
-            device=device,
-            precision=precision,
+            device=dev,
         )
-        model = build_model(cfg, embedding_dim=int(enc.hidden_size))
+        prep = _prep_d21(ds, emb)
+        model = build_model(cfg, emb_dim=int(enc.hidden_size))
     else:
+        bm25 = (
+            BM25Scorer().fit(
+                [
+                    r["content"]
+                    for r in TextClickbaitDataset(
+                        dataset_root,
+                        "train",
+                        manifest_dir=mdir,
+                        verify_checksums=False,
+                        allow_source_csv=bool(cfg["data"]["allow_source_csv"]),
+                    ).rows
+                ]
+            )
+            if cfg["text"]["strategy"] == "rpr_bm25"
+            else None
+        )
+        prep, _ = _encode_split(
+            ds, cfg, tok, bm25, load_rpr_cache(rpr_cache or cfg["text"].get("rpr_cache_path"))
+        )
         model = build_model(cfg, backbone=backbone)
 
     load_checkpoint(
@@ -1285,21 +794,22 @@ def evaluate_frozen(
         expected_split_sha256=prov["split_assignments_sha256"],
         expected_schema_sha256=prov["label_schema_sha256"],
     )
-    loader = DataLoader(
-        prep,
-        batch_size=int(cfg["training"]["eval_batch_size"]),
-        shuffle=False,
-        collate_fn=_make_collate(exp_id, pad_id, int(cfg["text"]["max_chunks"])),
+    pred = _predict(
+        model.to(dev),
+        DataLoader(
+            prep,
+            batch_size=int(cfg["training"]["eval_batch_size"]),
+            shuffle=False,
+            collate_fn=_collate_fn(exp, pad_id, int(cfg["text"]["max_chunks"])),
+        ),
+        dev,
+        fp16,
     )
-    pred = _predict_loader(model.to(device), loader, device, precision)
+    mt = eval_metrics(pred["logits"], pred["targets"], pred["masks"], thr)
 
-    m_05 = evaluate_predictions(pred["logits"], pred["targets"], pred["masks"], threshold=0.5)
-    m_frozen = evaluate_predictions(
-        pred["logits"], pred["targets"], pred["masks"], threshold=frozen_thr
-    )
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    records = [
+    recs = [
         prediction_record(
             aid,
             {"detection": pred["logits"]},
@@ -1309,111 +819,19 @@ def evaluate_frozen(
             split=split,
             task="detection",
             label_origin=ds.target_origin,
-            detection_threshold=frozen_thr,
+            detection_threshold=thr,
         )
-        for i, aid in enumerate(pred["article_id"])
+        for i, aid in enumerate(pred["ids"])
     ]
-    write_predictions(out_dir / "predictions.jsonl", records, pred["article_id"])
-
-    payload = {
-        "format_version": "1.0",
+    write_predictions(out_dir / "predictions.jsonl", recs, pred["ids"])
+    res = {
         "run_id": meta["run_id"],
-        "experiment_id": exp_id,
         "split": split,
         "label_origin": ds.target_origin,
-        "official_benchmark": ds.target_origin == "human_gold",
-        "n": len(records),
+        "n": len(recs),
         "checkpoint_sha256": file_sha256(ckpt),
-        "thresholds_sha256": file_sha256(thr_path),
-        "detection_threshold": frozen_thr,
-        "fixed_0_5": m_05,
-        "frozen_validation_threshold": m_frozen,
-        "error_analysis": stratified_error_analysis(
-            word_counts=pred["word_count"],
-            y_true=pred["targets"].numpy(),
-            probs=pred["logits"].sigmoid().numpy(),
-            threshold=frozen_thr,
-            type_targets=pred["type_targets"].numpy(),
-            eval_meta=load_eval_metadata(ds),
-        ),
-        "token_stats": tok_stats,
+        "detection_threshold": thr,
+        "metrics": {"detection": mt},
     }
-    write_json(out_dir / "metrics.json", payload)
-    return payload
-
-
-@torch.inference_mode()
-def predict_article(
-    checkpoint_path: str | Path,
-    *,
-    title: str,
-    content: str,
-    device_pref: str = "auto",
-    tokenizer: Any | None = None,
-    backbone: TextBackbone | None = None,
-) -> dict[str, Any]:
-    """Predict clickbait probability and binary label for a single article from a frozen checkpoint."""
-    ckpt = Path(checkpoint_path)
-    state = torch.load(ckpt, map_location="cpu", weights_only=True)
-    cfg = copy.deepcopy(state["config"])
-    thr = float(
-        json.loads(ckpt.with_name("thresholds.json").read_text(encoding="utf-8"))["detection"]
-    )
-    device = _resolve_device(device_pref)
-    tok = tokenizer or load_hf_tokenizer(cfg["model"]["backbone_id"], cfg["model"].get("revision"))
-    pad_id = int(tok.pad_token_id) if tok.pad_token_id is not None else 1
-
-    enc_dict, _ = _encode_sample_text(
-        title,
-        content,
-        aid="single",
-        cfg=cfg,
-        tokenizer=tok,
-        seg_fn=make_word_segmenter(bool(cfg["text"]["word_segment"])),
-    )
-    collate = _make_collate(cfg["experiment_id"], pad_id, int(cfg["text"]["max_chunks"]))
-    batch = collate(
-        [
-            {
-                "article_id": "single",
-                "word_count": len(content.split()),
-                "encoded": enc_dict,
-                "targets": {"detection": np.float32(0), "types": np.zeros(5, np.float32)},
-                "masks": {"detection": np.float32(1), "types": np.ones(5, np.float32)},
-            }
-        ]
-    )
-    b = _to_device(batch, device)
-
-    if cfg["experiment_id"] == "d2_1_frozen_title":
-        enc = (
-            (
-                backbone
-                or TextBackbone.from_pretrained(
-                    cfg["model"]["backbone_id"],
-                    revision=cfg["model"].get("revision"),
-                    pooling=cfg["model"]["pooling"],
-                    l2_normalize=bool(cfg["text"]["use_e5_prefix"]),
-                )
-            )
-            .to(device)
-            .eval()
-        )
-        emb = enc(b["input_ids"], b["attention_mask"]).float()
-        model = build_model(cfg, embedding_dim=int(enc.hidden_size))
-        model.load_state_dict(state["model_state_dict"], strict=True)
-        logit = model.to(device).eval()({"embeddings": emb})["detection"][0]
-    else:
-        model = build_model(cfg, backbone=backbone)
-        model.load_state_dict(state["model_state_dict"], strict=True)
-        logit = model.to(device).eval()(b)["detection"][0]
-
-    prob = float(logit.sigmoid().cpu().item())
-    return {
-        "run_id": state["metadata"]["run_id"],
-        "experiment_id": cfg["experiment_id"],
-        "probability": prob,
-        "threshold": thr,
-        "label": int(prob >= thr),
-        "label_name": "Clickbait" if prob >= thr else "Non-clickbait",
-    }
+    write_json(out_dir / "metrics.json", res)
+    return res
