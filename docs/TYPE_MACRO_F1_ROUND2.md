@@ -92,3 +92,10 @@ So lỗi theo từng ID bằng `compare_type_errors.py --partition <validation_p
 Sau khi chọn cấu hình, khóa bằng `evaluate_finetuned_type.py freeze --dataset-root <dataset> --run <run> --output <freeze.json>` hoặc `--blend <rank_ensemble>`. Dùng `score --dataset-root <dataset> --frozen <freeze.json> --output <result>` cùng `--verify-validation` để kiểm tra tái lập, rồi dùng output mới với `--gold-csv <gold.csv>` hoặc `--allow-pseudo-test` theo phương án đã chốt. Lệnh `score` kiểm tra hash checkpoint, code và split, dùng đúng ngưỡng và phân bố tham chiếu đã khóa.
 
 Sau lượt ba đoạn, dùng `evaluate_finetuned_type.py audit-passages --dataset-root <dataset> --run <run> --output <report.json>` để đối chiếu đoạn có điểm cao nhất cho từng Type với bằng chứng nguyên văn sau token hóa. Báo độ phủ, số đoạn model chọn trúng, số đoạn đầu trúng và kỳ vọng nếu chọn ngẫu nhiên trong các đoạn hợp lệ.
+
+## Chốt vòng thử ngày 2026-11-28
+
+- Bỏ bước rà nhãn train theo quyết định của nhóm. Dùng nhãn của dataset v1.0 cho các lượt đối chứng đã chạy.
+- PhoBERT một cửa sổ đạt 0,5309 Macro-F1 trên 2.478 bài validation selection. Bản ba đoạn kèm loss dẫn chứng đạt 0,5132. Lưới pha dự đoán vẫn chọn bản PhoBERT + SigLIP 50/50 đã có với 0,5372.
+- Qwen3-VL 2B Instruct trên mẫu calibration 120 bài đạt 0,3278 có ảnh và 0,2409 chỉ văn bản. PhoBERT đối chứng trên chính mẫu đạt 0,5783. Kết thúc nhánh Qwen tại pilot theo tiêu chí đã đặt.
+- Khóa bản pha đã chọn bằng `results/type-evidence-round-frozen.json`. Chạy lại khớp 0,5371796249 trên validation selection. Trên 4.207 bài pseudo-test, bản khóa đạt 0,5464 Macro-F1 và F1 misleading 0,2721. Dự đoán và phân tích lỗi lưu trong `results/type-evidence-round-pseudo-test/`.
