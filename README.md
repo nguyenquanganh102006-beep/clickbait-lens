@@ -1,83 +1,43 @@
-# Multimodal Clickbait Detection
+# Phát hiện clickbait với học máy truyền thống
 
-Repository chung cho Clickbait Detection, Clickbait Type Classification và Title–Content–Image Consistency. Tên GitHub hiện tại vẫn là `clickbait-lens`; bộ khung nghiên cứu trên nhánh **`develop`**. Tool gán nhãn hiện có được giữ lại, xem [hướng dẫn labeler](docs/LABELER.md).
+Nhiệm vụ 1 huấn luyện mô hình phân loại clickbait trên 19.629 bài trong tập train chính thức của nhóm. Các mô hình dùng tiêu đề và thân bài. So sánh các cấu hình được thực hiện bằng ba fold giữ nguyên nhóm trùng trong train.
 
-## Cấu trúc
+## Dữ liệu và cách đánh giá
 
-```text
-configs/                    # YAML từng task và smoke test
-data/manifests/dataset_v1.0/ # Manifest, ID và split chính thức; không có toàn văn/ảnh
-src/
-  common/                   # Dataset, batch, loss, metrics, checkpoint, logging
-  detection/                # Binary head và model detection
-  type_classification/      # Multilabel head, đúng 5 Type
-  consistency/              # TC/TI/IC, mỗi quan hệ 3 lớp
-scripts/                    # Validate dataset và smoke test offline
-experiments/                # Config đóng băng, run.json, events.jsonl; ngoài Git
-checkpoints/                # .pt theo run_id; ngoài Git
-results/                    # predictions.jsonl, metrics.json theo run_id; ngoài Git
-tests/research/             # Không cần dữ liệu thật
-```
+- Dataset là tệp data.csv của nhóm. Nối theo article_id khớp 19.629/19.629 bài. Nhãn gồm 12.001 bài non-clickbait và 7.628 bài clickbait. Có đủ tiêu đề và thân bài cho toàn bộ bài trong train.
+- Tập train gồm 19.409 nhóm chống rò rỉ. Các fold nội bộ giữ nguyên nhóm. Tập validation chính thức có 4.206 bài, test chính thức có 4.207 bài. Lần chạy này sử dụng tập train.
+- Toàn bộ nhãn tham chiếu là pseudo-label AI và đang chờ người kiểm duyệt. Kết quả ngoài fold dùng để chọn mô hình và ngưỡng, nên có thể lạc quan. Các điểm này mô tả mức độ khớp với nhãn AI trong train.
+- Bộ từ vựng, IDF, phép chiếu LSA và chuẩn hóa được học trong phần fit của mỗi fold. Mỗi head được fit lại trên 19.629 bài sau khi chốt cấu hình. Dấu câu và con số được giữ khi tạo đặc trưng TF-IDF.
 
-`src/labeling`, `src/providers`, `src/ui` và các script annotation thuộc tool gán nhãn cũ; không là đầu vào của model nghiên cứu.
+## Kết quả ngoài fold trên tập train
 
-## Framework và cài đặt
+| Mô hình | Precision | Recall | F1 clickbait | Macro-F1 | Accuracy | TN / FP / FN / TP |
+|---|---:|---:|---:|---:|---:|---:|
+| Luôn đoán lớp đa số | 0,0000 | 0,0000 | 0,0000 | 0,3794 | 0,6114 | 12001 / 0 / 7628 / 0 |
+| TF-IDF tiêu đề + Logistic Regression | 0,6825 | 0,7198 | 0,7007 | 0,7509 | 0,7610 | 9446 / 2555 / 2137 / 5491 |
+| TF-IDF tiêu đề + Linear SVM | 0,6794 | 0,7230 | 0,7005 | 0,7500 | 0,7597 | 9398 / 2603 / 2113 / 5515 |
+| TF-IDF tiêu đề + thân bài + Logistic Regression | 0,7086 | 0,7160 | 0,7123 | 0,7639 | 0,7752 | 9755 / 2246 / 2166 / 5462 |
+| TF-IDF tiêu đề + thân bài + Linear SVM | 0,7043 | 0,7170 | 0,7106 | 0,7620 | 0,7730 | 9705 / 2296 / 2159 / 5469 |
+| TF-IDF tiêu đề + thân bài + đặc trưng thủ công + Logistic Regression | 0,7241 | 0,7159 | 0,7200 | 0,7718 | 0,7836 | 9920 / 2081 / 2167 / 5461 |
+| LSA tiêu đề + thân bài + Logistic Regression | 0,6972 | 0,6931 | 0,6952 | 0,7512 | 0,7638 | 9705 / 2296 / 2341 / 5287 |
 
-Chốt **Python 3.12, PyTorch 2.6.0, NumPy, Pillow, YAML** cho core nghiên cứu. Encoder PhoBERT/XLM-R/CLIP/ViT do từng thành viên bổ sung; khóa model ID, revision và dependency trong config/requirements của thí nghiệm. Bộ khung chưa tải pretrained model hoặc chạy thí nghiệm chính thức.
+Chương trình chọn **TF-IDF tiêu đề + thân bài + đặc trưng thủ công + Logistic Regression** theo Macro-F1 ngoài fold sau khi ưu tiên cấu hình hội tụ. Mô hình đạt Macro-F1 0,7718, F1 clickbait 0,7200 và phát hiện 5461/7628 nhãn clickbait.
 
-```powershell
-git clone --branch develop https://github.com/nguyenquanganh102006-beep/clickbait-lens.git multimodal-clickbait-detection
-cd multimodal-clickbait-detection
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements-research-dev.txt
-python -m pytest tests/research -q
-python scripts/smoke_research.py --synthetic
-```
+- Với Logistic Regression, thêm thân bài thay đổi Macro-F1 từ 0,7509 thành 0,7639. Dự đoán khớp thêm 1178 nhãn và tạo 898 ca lệch nhãn mới.
+- Thêm đặc trưng thủ công sau khi đã dùng cả tiêu đề lẫn thân bài thay đổi Macro-F1 từ 0,7639 thành 0,7718. Các đặc trưng gồm độ dài, dấu câu, chữ số, chữ hoa, cụm từ nghi vấn và độ trùng từ giữa tiêu đề với thân bài.
 
-macOS/Linux: `python3.12 -m venv .venv` và `source .venv/bin/activate`. Với GPU, cài wheel PyTorch cùng phiên bản phù hợp máy theo [hướng dẫn PyTorch](https://pytorch.org/get-started/locally/), rồi cài requirements; ghi CUDA/driver trong run metadata. Khác phần cứng có thể cho kết quả khác dù cùng seed.
+## Ví dụ để thuyết trình
 
-`requirements-research.txt` là core gọn. `requirements.txt` gồm cả core và labeler. `requirements-lock.txt` kế thừa khóa dependency của **labeler**, không phải lock của research. Các package nghiên cứu trực tiếp được pin; phiên bản thực tế mỗi run được ghi trong `run.json`.
+| Bài | Nhãn AI → dự đoán ngoài fold | Cách đọc kết quả |
+|---|---|---|
+| Nam, nam_0192dbd77b545a24, “Trẻ sơ sinh nên tắm bao nhiêu lần mỗi tuần?” | 0 → 1 | Thân bài trả lời trực tiếp câu hỏi về tần suất tắm. Đây là một trường hợp câu hỏi cung cấp thông tin bị mô hình báo nhầm. |
+| Nam, nam_2fc2cfe3db74478c, “Bất ngờ trước ‘quốc gia của những triệu phú’ đông khách du lịch nhất châu Âu” | 1 → 0 | Tiêu đề giữ lại tên quốc gia, thân bài nêu Monaco. Đây là một trường hợp mô hình bỏ sót theo nhãn tham chiếu. |
 
-## Dataset dùng chung
+Ở cấu hình được chọn, số báo nhầm giảm từ 2.246 xuống 2.081 khi thêm đặc trưng thủ công vào mô hình đã dùng thân bài. Số bài clickbait bị bỏ sót tăng từ 2.166 lên 2.167. Mức cải thiện trong phép so sánh này chủ yếu đến từ giảm báo nhầm.
 
-Dataset **v1.0**: **28.042** bài, **19.629 train / 4.206 validation / 4.207 test**, seed **20261124**, 27.729 leakage groups. **Không tự random split lại**. Mỗi bài, nhóm leakage và ảnh trùng byte chỉ nằm trong một tập.
+## Phiên bản và mô hình bàn giao
 
-Lấy snapshot `dataset_v1.0` và ảnh qua kênh dữ liệu của nhóm. Git chỉ giữ manifest/checksum và ID split. Trên workspace KHDL, từ checkout tại `KHDL/github/multimodal-clickbait-detection`:
-
-```powershell
-python scripts/validate_research_dataset.py --dataset-root "../../data_pr/dataset_v1.0"
-python scripts/smoke_research.py --dataset-root "../../data_pr/dataset_v1.0"
-```
-
-Máy khác truyền đường dẫn snapshot thực tế; không hardcode ổ C hoặc copy ảnh vào Git.
-
-```python
-from src.common.dataset import ClickbaitDataset, make_dataloader
-train = ClickbaitDataset("../../data_pr/dataset_v1.0", "train")
-loader = make_dataloader(train, batch_size=16, num_workers=0)
-```
-
-Batch giữ text/PIL image dạng list để mỗi model dùng tokenizer/transform riêng; targets/masks đã stack. Chỉ fit preprocessing trên train, augmentation chỉ trên train, chọn threshold/model bằng validation. Không đưa nguồn/người gán nhãn/model AI/ghi chú annotation vào feature mặc định. Chi tiết: [hợp đồng tích hợp](docs/RESEARCH_CONTRACTS.md).
-
-**Test chưa là human gold.** `ClickbaitDataset(..., "test")` mặc định từ chối nếu chưa cung cấp gold receipt. `allow_pseudo_test=True` chỉ để diagnostic. Hai người phải review độc lập và phân xử theo quy trình trong snapshot, rồi truyền `gold_csv`. Không random lại split sau khi biết nhãn gold. Manifest Git ghi trạng thái lúc phát hành; gold receipt là artifact riêng.
-
-## Phát triển độc lập
-
-- Detection trong `src/detection/`; Type trong `src/type_classification/`; Consistency trong `src/consistency/`.
-- Hạ tầng chung ở `src/common/`; đổi API/schema cần nêu tác động trong PR và thêm kiểm tra.
-- Model trả logits theo contract; dùng chung loss/metrics/exporter. Consistency độc lập với Detection/Type.
-- Mỗi experiment có config, run ID, Git SHA, dataset/split/schema fingerprint và provenance nhãn. Xem [format artifact](docs/RESEARCH_CONTRACTS.md).
-- Nhánh tích hợp `develop`; ba nhánh task là `feat/detection`, `feat/type-classification`, `feat/consistency`. Mỗi task mở PR về develop. Xem [quy trình Git](CONTRIBUTING.md).
-
-## Kiểm tra nhanh
-
-```powershell
-python -m pytest tests/research -q
-python scripts/smoke_research.py --config configs/detection.yaml --synthetic
-python scripts/smoke_research.py --config configs/type_classification.yaml --synthetic
-python scripts/smoke_research.py --config configs/consistency.yaml --synthetic
-```
-
-Smoke runner huấn luyện MLP nhỏ trên đặc trưng độ dài/ảnh trung bình hoặc fixture tổng hợp để thử loss, checkpoint, dự đoán và logging. **Không phải baseline nghiên cứu**; mọi kết quả mang `official_benchmark=false`. Không sử dụng test split. CI chạy research tests + smoke offline trên Windows/Linux. Thay đổi tool labeler cần chạy thêm tests cũ trong môi trường dependency labeler.
+- SHA-256 CSV bài báo là a96fea5354c79eee5b40278c5474c0b2d555c5fc19e64cfca61f6f869b9cc0ea.
+- SHA-256 train.csv là 8563105ebef7c13de147c21060703d113e92525daa8169c04571115050a4ece1.
+- Môi trường đã chạy gồm Python 3.14.0, NumPy 2.4.6, SciPy 1.18.0 và Pillow 12.2.0.
+- Dự đoán theo từng bài, bảng dò tham số và mô hình đã fit nằm trong cùng thư mục kết quả.
