@@ -28,11 +28,11 @@ sys.path.insert(0, str(ROOT))
 from src.common.contracts import TYPES  # noqa: E402
 from src.common.dataset import read_csv  # noqa: E402
 from src.type_classification.analysis import cohen_kappa, confident_learning  # noqa: E402
-from src.type_classification.evaluation import auprc, macro_f1  # noqa: E402
+from src.type_classification.evaluation import auprc, f1, macro_f1  # noqa: E402
 from src.type_classification.multilabel import CLASSIFIERS, SEED, Features  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "scripts"))
-from report_type_nv1 import latest_runs  # noqa: E402
+from report_type_nv1 import dataset_tag, latest_runs  # noqa: E402
 from train_type_nv1 import Split, load_cache  # noqa: E402
 
 OUT = ROOT / "docs/type_classification/nv1"
@@ -76,6 +76,10 @@ def reliability(rows, Y):
         t: {
             "kappa": cohen_kappa(A[:, k], B[:, k]),
             "raw_agreement": float((A[:, k] == B[:, k]).mean()),
+            # F1 of one pass against the other (symmetric): an empirical ceiling for any model
+            # trained on these labels
+            "pass_f1": float(2 * (A[:, k] * B[:, k]).sum() / max(A[:, k].sum() + B[:, k].sum(), 1)),
+            "primary_vs_final_f1": f1(Y[ids, k], A[:, k] == 1),
             "prevalence_primary": float(A[:, k].mean()),
             "prevalence_review": float(B[:, k].mean()),
         }
@@ -200,14 +204,15 @@ def fit_predict(params, blocks, train_view, Ytr, test_view, hand_names):
     return clf.predict_proba(feats.transform(test_view))
 
 
-def loso(train, val, run, hand_names, min_train=300, min_val=60):
+def loso(train, val, run, hand_names, min_train=300, min_val=60, attr="source"):
+    """Leave-one-<attr>-out (source or category); articles with an empty value are never held out."""
     params = run["selected_params"]
     blocks = ["tfidf_title", "tfidf_content"]
     th = [run["metrics_by_threshold_mode"]["per_label"]["thresholds"][t] for t in TYPES]
     P_in = np.load(run["dir"] / "val_probs.npy")
-    src_tr, src_va = np.array(train.source), np.array(val.source)
+    src_tr, src_va = np.array(getattr(train, attr)), np.array(getattr(val, attr))
     res = {}
-    for s in sorted(set(src_va)):
+    for s in sorted(set(src_va) - {""}):
         mtr, mva = src_tr == s, src_va == s
         if mtr.sum() < min_train or mva.sum() < min_val:
             continue
@@ -229,7 +234,7 @@ def loso(train, val, run, hand_names, min_train=300, min_val=60):
             "in_dist_macro_f1": macro_f1(P_in[mva], Yv, th),
             "loso_macro_f1": macro_f1(P_out, Yv, th),
         }
-        print("LOSO", s, json.dumps(res[s]), flush=True)
+        print("LO-" + attr, s, json.dumps(res[s], ensure_ascii=False), flush=True)
     return res
 
 
@@ -262,12 +267,60 @@ def learning_curve(train, val, run, hand_names, fracs=(0.1, 0.25, 0.5, 0.75, 1.0
     return out
 
 
-def figures(ins, fig_dir):
+def _plt():
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    plt.rcParams.update(
+        {
+            "font.family": "DejaVu Sans",
+            "figure.facecolor": SURF,
+            "savefig.facecolor": SURF,
+            "axes.edgecolor": GRID,
+            "xtick.color": INK2,
+            "ytick.color": INK2,
+            "axes.labelcolor": INK2,
+        }
+    )
+    return plt
+
+
+def dumbbell(lo, unit, title, path):
+    """In-distribution vs held-out macro AUPRC per held-out group (source or category)."""
+    plt = _plt()
+    names = sorted(lo, key=lambda s: lo[s]["in_dist_macro_auprc"] - lo[s]["loso_macro_auprc"])
+    fig, ax = plt.subplots(figsize=(8, 0.45 * len(names) + 1.3))
+    for i, s in enumerate(names):
+        a, b = lo[s]["in_dist_macro_auprc"], lo[s]["loso_macro_auprc"]
+        ax.plot([b, a], [i, i], color=GRID, lw=2, zorder=1)
+        ax.plot(a, i, "o", color=BLUE, ms=7, label=f"có {unit} này trong train" if i == 0 else None)
+        ax.plot(
+            b, i, "o", color=ORANGE, ms=7, label=f"bỏ {unit} này khỏi train" if i == 0 else None
+        )
+        ax.text(
+            max(a, b) + 0.01,
+            i,
+            f"{b - a:+.3f}".replace(".", ",").replace("-", "−"),
+            va="center",
+            fontsize=8,
+            color=INK,
+        )
+    ax.set_yticks(range(len(names)), [f"{s} (val {lo[s]['n_val']})" for s in names], fontsize=8)
+    ax.set_xlabel(f"Macro AUPRC trên bài validation của {unit} đó")
+    ax.set_title(title, loc="left", color=INK)
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="x", color=GRID)
+    ax.set_axisbelow(True)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def figures(ins, fig_dir):
+    plt = _plt()
     plt.rcParams.update(
         {
             "font.family": "DejaVu Sans",
@@ -315,32 +368,12 @@ def figures(ins, fig_dir):
     fig.savefig(fig_dir / "10_chat_luong_nhan.png", dpi=150)
     plt.close(fig)
     # 11. LOSO dumbbell
-    lo = ins["leave_one_source_out"]
-    names = sorted(lo, key=lambda s: lo[s]["in_dist_macro_auprc"] - lo[s]["loso_macro_auprc"])
-    fig, ax = plt.subplots(figsize=(8, 0.45 * len(names) + 1.3))
-    for i, s in enumerate(names):
-        a, b = lo[s]["in_dist_macro_auprc"], lo[s]["loso_macro_auprc"]
-        ax.plot([b, a], [i, i], color=GRID, lw=2, zorder=1)
-        ax.plot(a, i, "o", color=BLUE, ms=7, label="có báo này trong train" if i == 0 else None)
-        ax.plot(b, i, "o", color=ORANGE, ms=7, label="bỏ báo này khỏi train" if i == 0 else None)
-        ax.text(
-            max(a, b) + 0.01,
-            i,
-            f"{b - a:+.3f}".replace(".", ",").replace("-", "−"),
-            va="center",
-            fontsize=8,
-            color=INK,
-        )
-    ax.set_yticks(range(len(names)), [f"{s} (val {lo[s]['n_val']})" for s in names], fontsize=8)
-    ax.set_xlabel("Macro AUPRC trên bài validation của báo đó")
-    ax.set_title(
-        "Leave-one-source-out: mô hình có phụ thuộc phong cách nguồn?", loc="left", color=INK
+    dumbbell(
+        ins["leave_one_source_out"],
+        "báo",
+        "Leave-one-source-out: mô hình có phụ thuộc phong cách nguồn?",
+        fig_dir / "11_leave_one_source_out.png",
     )
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
-    clean(ax)
-    fig.tight_layout()
-    fig.savefig(fig_dir / "11_leave_one_source_out.png", dpi=150)
-    plt.close(fig)
     # 12. learning curve
     lc = ins["learning_curve"]
     fig, ax = plt.subplots(figsize=(8, 4.2))
@@ -377,7 +410,7 @@ def main():
         "--queue", required=True, help="review queue CSV (contains titles; keep outside Git)"
     )
     args = ap.parse_args()
-    runs = latest_runs()
+    runs = latest_runs(dataset_tag(args.dataset_root))
     best = json.loads((OUT / "results.json").read_text(encoding="utf-8"))["best_overall"]
     cache = load_cache(args.cache)
     groups = {
@@ -391,6 +424,10 @@ def main():
     rows = ClickbaitDataset(args.dataset_root, "train", verify_checksums=False).rows
     rel, disagree, double = reliability(rows, train.Y)
     oof = np.load(runs[best]["dir"] / "oof_probs.npy")
+    th = runs[best]["metrics_by_threshold_mode"]["per_label"]["thresholds"]
+    pred = oof >= np.array([th[t] for t in TYPES])
+    for k, t in enumerate(TYPES):  # same articles as the pass comparison: like-for-like ceiling
+        rel["per_label"][t]["model_oof_vs_final_f1"] = f1(train.Y[double, k], pred[double, k])
     ins = {
         "best_model_for_noise_audit": best,
         "reliability": rel,

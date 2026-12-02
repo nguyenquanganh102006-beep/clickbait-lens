@@ -44,20 +44,28 @@ from src.type_classification.multilabel import (  # noqa: E402
 MANIFEST = ROOT / "data/manifests/dataset_v1.0"
 
 
+def run_tag(version):
+    """Run-id fragment of a dataset version: results of different datasets never mix."""
+    return f"__v{version.replace('.', '-')}__"
+
+
 def check_snapshot(root):
-    """Split/schema must be byte-identical to the published release; data.csv is recorded."""
-    pub = json.loads((MANIFEST / "manifest.json").read_text(encoding="utf-8"))
-    for rel in [
-        "split_assignments.csv",
-        "label_schema.json",
-        "splits/train.csv",
-        "splits/validation.csv",
-    ]:
+    """Split/schema must be byte-identical to their reference manifest; data.csv is recorded.
+    v1.0: the shared release in the repo. Other versions: the local build's own manifest
+    (scripts/type_nv1_dataset_v2.py), which pins the leader's split files and data.csv."""
+    version = json.loads((Path(root) / "manifest.json").read_text(encoding="utf-8"))[
+        "dataset_version"
+    ]
+    ref = MANIFEST if version == "1.0" else Path(root)
+    pub = json.loads((ref / "manifest.json").read_text(encoding="utf-8"))
+    checked = ["split_assignments.csv", "label_schema.json", "splits/train.csv"]
+    checked += ["splits/validation.csv"] + (["data.csv"] if version != "1.0" else [])
+    for rel in checked:
         if file_sha256(Path(root) / rel) != pub["protected_sha256"][rel]:
-            raise ValueError(f"Snapshot differs from the shared release: {rel}")
+            raise ValueError(f"Snapshot differs from its manifest: {rel}")
     return {
-        "dataset_version": "1.0",
-        "dataset_manifest_sha256": file_sha256(MANIFEST / "manifest.json"),
+        "dataset_version": version,
+        "dataset_manifest_sha256": file_sha256(ref / "manifest.json"),
         "split_assignments_sha256": pub["protected_sha256"]["split_assignments.csv"],
         "label_schema_sha256": pub["protected_sha256"]["label_schema.json"],
         "local_data_csv_sha256": file_sha256(Path(root) / "data.csv"),
@@ -77,6 +85,7 @@ class Split:
         self.detection = np.array([int(r["clickbait_label"]) for r in rows])
         self.groups = np.array([groups_by_id[a] for a in self.ids])
         self.source = [r["source"] for r in rows]
+        self.category = [r.get("category_normalized") or "" for r in rows]
         self.titles = [r["title"] for r in rows]
         pos = {a: i for i, a in enumerate(cache["ids"])}
         idx = np.array([pos[a] for a in self.ids])
@@ -164,11 +173,11 @@ def run_base(exp, train, val, cache, cv, events):
     return oof[best], Pval, {"features": feats, "classifier": clf}, points[best], scores
 
 
-def run_stack(exp, train, val, cv, base_results):
+def run_stack(exp, train, val, cv, base_results, tag):
     names = exp["stack"]
-    for n in names:  # bases not run in this process: latest saved run of that experiment
+    for n in names:  # bases not run in this process: latest saved run on the same dataset
         if n not in base_results:
-            done = sorted((ROOT / "results").glob("type_classification__*/metrics.json"))
+            done = sorted((ROOT / "results").glob(f"type_classification__*{tag}*/metrics.json"))
             dirs = [
                 p.parent
                 for p in done
@@ -239,6 +248,8 @@ def main():
     if cfg["task"] != "type_classification" or cfg["seed"] != SEED:
         raise ValueError("NV1 config: task type_classification, seed 20261124")
     data_meta = check_snapshot(args.dataset_root)
+    if str(cfg["data"]["dataset_version"]) != data_meta["dataset_version"]:
+        raise ValueError("Config dataset_version does not match the snapshot")
     cache = load_cache(args.cache)
     if cache["meta"]["data_csv_sha256"] != data_meta["local_data_csv_sha256"]:
         raise ValueError("Feature cache was built from another data.csv")
@@ -279,7 +290,9 @@ def main():
         events = run_dir / "events.jsonl"
         log_event(events, event="start", step=0, train=len(train.ids), validation=len(val.ids))
         if "stack" in exp:
-            oof, Pval, model, best, scores = run_stack(exp, train, val, cv, results)
+            oof, Pval, model, best, scores = run_stack(
+                exp, train, val, cv, results, run_tag(data_meta["dataset_version"])
+            )
         else:
             oof, Pval, model, best, scores = run_base(exp, train, val, cache, cv, events)
         results[key] = {"oof": oof, "val": Pval}
@@ -300,6 +313,7 @@ def main():
                 "run_id": run_id,
                 "experiment": exp["id"],
                 "experiment_key": key,
+                "dataset_version": data_meta["dataset_version"],
                 "diagnostic": bool(exp.get("diagnostic")),
                 "split": "validation",
                 "label_origin": "pseudo",
@@ -327,7 +341,7 @@ def main():
                 {"types": logits},
                 i,
                 run_id=run_id,
-                dataset_version="1.0",
+                dataset_version=data_meta["dataset_version"],
                 split="validation",
                 task="type_classification",
                 label_origin="pseudo",

@@ -16,7 +16,7 @@ Encoder/fusion xuất vector [B,D] vào `MultiTaskHeads`. Logits trả dict dete
 
 ## Experiment và logging
 
-Tên run: `<task>__<model-slug>__v1-0__s20261124__<UTC YYYYMMDDTHHMMSSZ>__<config-hash8>`.
+Tên run: `<task>__<model-slug>__v<dataset_version, "." → "-">__s20261124__<UTC YYYYMMDDTHHMMSSZ>__<config-hash8>` (mặc định `v1-0` khi config không ghi `data.dataset_version`).
 
 Task: detection, type_classification, consistency, multitask. Model slug chữ thường/số/gạch nối. Tạo run mới, không ghi đè run cũ. UTC cho logging trên nhiều máy.
 

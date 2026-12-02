@@ -6,7 +6,7 @@ run_mode: research
 task: type_classification
 seed: 20261124
 data:
-  dataset_version: '1.0'
+  dataset_version: '2.0'
   inputs: title + content head (2000 chars) + lead; image not used
 cv:
   folds: 5

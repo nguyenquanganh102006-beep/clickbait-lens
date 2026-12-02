@@ -27,9 +27,15 @@ BLUE = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#2a78d6", "#1c5cab", "#1042
 ORANGE = "#eb6834"
 
 
-def latest_runs():
+def dataset_tag(dataset_root):
+    """Run-id fragment of the snapshot's dataset version (see train_type_nv1.run_tag)."""
+    m = json.loads((Path(dataset_root) / "manifest.json").read_text(encoding="utf-8"))
+    return f"__v{m['dataset_version'].replace('.', '-')}__"
+
+
+def latest_runs(tag):
     runs = {}
-    for p in sorted((ROOT / "results").glob("type_classification__*/metrics.json")):
+    for p in sorted((ROOT / "results").glob(f"type_classification__*{tag}*/metrics.json")):
         m = json.loads(p.read_text(encoding="utf-8"))
         if "experiment_key" in m and (p.parent / "val_probs.npy").exists():
             m["dir"] = p.parent
@@ -46,7 +52,7 @@ def main():
     ap.add_argument("--dataset-root", required=True)
     ap.add_argument("--baseline", default="t1_1_tfidf_title_br")
     args = ap.parse_args()
-    runs = latest_runs()
+    runs = latest_runs(dataset_tag(args.dataset_root))
     ds = ClickbaitDataset(args.dataset_root, "validation", verify_checksums=False)
     groups = {
         r["article_id"]: r["leakage_group_id"]
