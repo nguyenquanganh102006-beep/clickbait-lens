@@ -387,9 +387,7 @@ def run(
         )
         hn_ratio = float(cfg["imbalance"].get("hard_negative_ratio", 0.0))
         if hn_ratio > 0 and exp != "c3_6":
-            train_ds = HardNegativeICDataset(
-                train_ds, negative_ratio=hn_ratio, seed=cfg["seed"]
-            )
+            train_ds = HardNegativeICDataset(train_ds, negative_ratio=hn_ratio, seed=cfg["seed"])
 
         train_bundle = _extract_split_features(train_ds, encoder, cfg, "train")
         val_bundle = _extract_split_features(val_ds, encoder, cfg, "validation")
