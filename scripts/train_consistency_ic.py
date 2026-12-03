@@ -55,7 +55,7 @@ def load_experiment_config(path: str | Path) -> dict:
         raise ValueError("NV3 config must set task: consistency")
     if cfg.get("seed") != 20261124:
         raise ValueError("Shared dataset seed is fixed at 20261124")
-    if cfg.get("data", {}).get("dataset_version") != "1.0":
+    if str(cfg.get("data", {}).get("dataset_version")) not in ("1.0", "2.0"):
         raise ValueError("Unsupported dataset version")
     if not re.fullmatch(r"[a-z0-9-]+", cfg["model"]["name"]):
         raise ValueError("model.name must match [a-z0-9-]+")
@@ -109,6 +109,7 @@ def _cache_path(cfg: dict, split_name: str) -> Path | None:
     mode = exp if exp in ("c3_1", "c3_2") else "passages"
     hn = float(cfg["imbalance"].get("hard_negative_ratio", 0.0)) if split_name == "train" else 0.0
     key_obj = {
+        "dataset_version": str(cfg["data"].get("dataset_version", "1.0")),
         "backend": cfg["encoder"].get("backend"),
         "model_id": cfg["encoder"].get("model_id"),
         "revision": cfg["encoder"].get("revision"),
@@ -386,7 +387,9 @@ def run(
         )
         hn_ratio = float(cfg["imbalance"].get("hard_negative_ratio", 0.0))
         if hn_ratio > 0 and exp != "c3_6":
-            train_ds = HardNegativeICDataset(train_ds, negative_ratio=hn_ratio, seed=cfg["seed"])
+            train_ds = HardNegativeICDataset(
+                train_ds, negative_ratio=hn_ratio, seed=cfg["seed"]
+            )
 
         train_bundle = _extract_split_features(train_ds, encoder, cfg, "train")
         val_bundle = _extract_split_features(val_ds, encoder, cfg, "validation")
@@ -398,7 +401,9 @@ def run(
     run_id, run_path, metadata = new_run(cfg, output_root)
     metadata.update(
         {
-            "dataset_version": "synthetic" if synthetic else "1.0",
+            "dataset_version": (
+                "synthetic" if synthetic else str(cfg["data"].get("dataset_version", "1.0"))
+            ),
             "dataset_manifest_sha256": manifest_hash,
             "split_assignments_sha256": split_hash,
             "label_schema_sha256": schema_hash,

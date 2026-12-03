@@ -1,5 +1,3 @@
-# Configuration for Branch 3 — Task 3 (NV3): Image-Content Consistency (IC)
-# Save to: configs/consistency_ic.yaml
 format_version: '1.0'
 run_mode: experiment
 task: consistency
@@ -10,9 +8,9 @@ seed: 20261124
 experiment: c3_5
 
 data:
-  dataset_version: '1.0'
+  dataset_version: '2.0'
   image_root: null
-  cache_dir: "E:/Clickbait/cache_ic_siglip2"
+  cache_dir: "E:/Clickbait/cache_ic_siglip2_v2"
   nli_logits_dir: null  # Required only for c3_6: folder with train.pt & validation.pt
   truncate_words: 180
   summary_sentences: 5
