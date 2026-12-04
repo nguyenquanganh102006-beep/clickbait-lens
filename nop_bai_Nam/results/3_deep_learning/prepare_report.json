@@ -1,0 +1,66 @@
+{
+  "created_at": "2026-12-02T02:15:26+00:00",
+  "inputs": {
+    "data_csv": "data\\input\\data_v2.csv",
+    "data_csv_sha256": "7c29b4fef4fa04e956678001202c931093b74fda4b0af5c9bb892ea391471b51",
+    "splits_dir": "data\\input"
+  },
+  "outputs": {
+    "type_data_parquet_sha256": "225deb402524e2e5423a19ae056780988ebea66de03b322fa94e4c313f83d51f"
+  },
+  "labels": [
+    "curiosity_gap",
+    "exaggeration",
+    "emotional_bait",
+    "question_based",
+    "misleading_presentation"
+  ],
+  "rows": {
+    "train": 36834,
+    "validation": 7893,
+    "test": 7893,
+    "all": 52620
+  },
+  "unknown_labels": {
+    "curiosity_gap": 0,
+    "exaggeration": 0,
+    "emotional_bait": 0,
+    "question_based": 0,
+    "misleading_presentation": 0
+  },
+  "label_logic": {
+    "type1_but_detection0": 0,
+    "detection1_but_all_types0": 0
+  },
+  "duplicate_groups_crossing_splits": 0,
+  "pos_weight_train": {
+    "curiosity_gap": 6.4669,
+    "exaggeration": 8.5326,
+    "emotional_bait": 11.697,
+    "question_based": 18.8673,
+    "misleading_presentation": 27.8216
+  },
+  "word_lengths": {
+    "title": {
+      "median": 15.0,
+      "p90": 23.0,
+      "p99": 30.0,
+      "max": 82
+    },
+    "lead": {
+      "median": 34.0,
+      "p90": 54.0,
+      "p99": 84.8,
+      "max": 159
+    },
+    "content_full": {
+      "median": 633.0,
+      "p90": 1243.0,
+      "p99": 2374.0,
+      "max": 16066
+    }
+  },
+  "content_head_words": 400,
+  "share_content_cut": 0.7672,
+  "empty_lead": 3
+}

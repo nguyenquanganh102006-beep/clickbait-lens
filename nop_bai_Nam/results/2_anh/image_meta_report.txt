@@ -1,0 +1,38 @@
+Tổng 27929 bài
+
+source                  n  có ảnh      og    body   không  caption  nghi_md   video thiếu html
+dantri.com.vn        4000  100.0%  100.0%    0.0%    0.0%    29.7%     0.1%    0.0%          1
+thanhnien.vn         3999   99.5%   99.5%    0.0%    0.5%    16.4%     0.6%    0.0%         19
+tienphong.vn         4000  100.0%  100.0%    0.0%    0.0%    51.1%     0.1%    0.0%          0
+tuoitre.vn           4000  100.0%  100.0%    0.0%    0.0%    12.0%     0.5%    0.0%          0
+vietnamnet.vn        3999  100.0%  100.0%    0.0%    0.0%     5.4%     0.0%    0.0%          1
+vnexpress.net        4000  100.0%  100.0%    0.0%    0.0%    41.5%     1.4%    0.0%          1
+znews.vn             3931  100.0%  100.0%    0.0%    0.0%    59.9%     0.2%    0.0%          0
+TỔNG                27929   99.9%   99.9%    0.0%    0.1%    30.8%     0.4%    0.0%         22
+
+caption = % bài có ảnh tìm được chú thích của đúng ảnh đại diện; nghi_md = % nghi ảnh mặc định / logo
+
+Trạng thái chú thích: khong_khop 18547 · khop 8594 · khop_khong_chu_thich 766 · khong_co_anh 22
+Khớp ảnh theo mức: chinh_xac 6132 · bo_crop 1713 · ten_va_moc_thoi_gian 1515
+
+20 URL ảnh lặp nhiều nhất (nghi logo / ảnh mặc định):
+     43  vnexpress.net    https://s1.vnecdn.net/vnexpress/restruct/i/v9948/default/thumb_1000.jpg
+     11  thanhnien.vn     https://images2.thanhnien.vn/zoom/1200_630/528068263637045248/2023/2/10/kqxs-formal-16760153917442018849280.png
+      9  thanhnien.vn     https://thanhnien-static.mediacdn.vn/thanhnien.vn/image/thumbnailtinmoi.jpg
+      4  thanhnien.vn     https://images2.thanhnien.vn/zoom/1200_630/Uploaded/thanhhang/2022_01_26/tu-vi-vui-nham-dan-2528.jpg
+      3  znews.vn         https://photo.znews.vn/w1250/Uploaded/spluwao/2025_12_17/hoa_chat_duc_giang_dgc_1127906webp.jpg
+      2  dantri.com.vn    https://cdnphoto.dantri.com.vn/mIlCosO2pOQQ3JtjQCO7PTMm_oM=/zoom/1200_630/2024/03/15/tuyen-sinh-2023-edited-edited-crop-1710494379794.jpeg
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiyw2ShcQosCcZvcXzJOa4FJtt7CorFJi3ocjbRVfZUSAhjFf1YydiybHvX8-rWn8iKePb0Ii9FBnXj3H6mBeghaQ/bn-nang-tp-8017.jpg.webp
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiy-EJrIey6l_UuUvvGSSaegnTjuIF97__fDoSiyO6Cw9gg8atc2O3m8VCx5DRf0-aoHFO-FoVmG4S7IZsU2YaCT0/couple030111ab1-7120.jpg.webp
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiy9YbcurVecW8IaSIaiVuta4iT7qb4SbIEiHYfCRGODEWyHvC363_gThPLsszne1ZpOxiisGoVbRTLDzAGeSJS-8/tienphong-ubndhanoi-4359.jpg.webp
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiy-EJrIey6l_UuUvvGSSaeglm19yp3uwBLUTxcpTQPFFqbEPYGcApxTg1Y9kMrJL2LidhcCuxiJWJmXVFqt-TNhN-gb7QLLsngNlj1cpKvPjsrxsJ6_9jmtvM2gM6m1uF_9XjQFxXnOyz3mX-sjLg_OY/kieu-phu-nu-de-bi-dan-ong-lua-len-giuong-lua-tinh-thuong-co-chun-7233e5-4723.jpg.webp
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiy5VoY-Yc9USKR_efrzdavl1QfC_2osmFmLW8Z2vLdljHaRAbycxr33olDavPozi6pLGuAOOJAkg_I23XYFsxtjNILFJtADA-779pk81Fu7OF8Mp-qVYE8YAbWQhCfn8A_g/13-1673887834722-crop-1695878458105-2957.jpeg.webp
+      2  dantri.com.vn    https://cdnphoto.dantri.com.vn/AeN8tT6JiBK_SnQCeiTWV3Sp32E=/zoom/1200_630/2024/05/17/iphone-16-crop-1715918840866.jpeg
+      2  tienphong.vn     https://cdn.tienphong.vn/images/vfxVTqNZg61oqW4AULbiy4o6zuWtxjTRj0ljwDsIzgENn5iamE5xR0PlblzTLCQh/1.png.webp
+      2  dantri.com.vn    https://cdnphoto.dantri.com.vn/EppTui-NEnMVZ_EPmxIS_7ar8B0=/zoom/1200_630/2024/08/15/anh-man-hinh-2024-08-15-luc-14-crop-1723707066197.jpeg
+      2  dantri.com.vn    https://cdnphoto.dantri.com.vn/g-UpjhXrDDpvaulH0ATIA0Df6Bo=/zoom/1200_630/2023/06/01/5240419-1-15287737615941576823389-crop-crop-1685637921854.jpeg
+      2  dantri.com.vn    https://cdnphoto.dantri.com.vn/tUViyULE4ofHR47XsLRQLz0wwF8=/zoom/1200_630/2023/01/07/thi-tot-nghiep-thpt-manh-quan80-crop-1673083263403.jpeg
+      2  thanhnien.vn     https://images2.thanhnien.vn/zoom/1200_630/Uploaded/thanhhang/2021_12_09/kqxs-7618.jpg
+      2  znews.vn         https://photo.znews.vn/w1250/Uploaded/bfjysesfzyr/2024_04_28/hagl.jpg
+      2  znews.vn         https://photo.znews.vn/w1250/Uploaded/bpcgbqmv/2024_09_16/454440266_7752451008196493_5545317089225757179_n_1537.jpg
+      2  znews.vn         https://photo.znews.vn/w1250/Uploaded/hointt/2023_12_05/81532142_672D_492B_946C_06B9B77FEFFE.JPEG

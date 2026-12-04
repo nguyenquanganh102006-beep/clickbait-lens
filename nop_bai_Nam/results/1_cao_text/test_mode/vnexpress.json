@@ -1,0 +1,36 @@
+{
+  "site": "vnexpress",
+  "verdict": "PASS",
+  "reasons": [],
+  "tested_at": "2026-10-16T20:54:31+07:00",
+  "articles_ok": 10,
+  "articles_tested": 10,
+  "custom_urls": false,
+  "missing_fields": {
+    "title": 0,
+    "sapo": 0,
+    "content": 0,
+    "author": 2,
+    "published_date": 0,
+    "category": 0
+  },
+  "discovery": {
+    "total_urls": 568,
+    "by_method": {
+      "archive~": 568
+    },
+    "by_year": {
+      "2022": 114,
+      "2023": 115,
+      "2024": 113,
+      "2025": 113,
+      "2026": 113
+    },
+    "by_category": {
+      "Sức khỏe": 144,
+      "Giải trí": 144,
+      "Thời sự": 143,
+      "Thể thao": 137
+    }
+  }
+}

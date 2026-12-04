@@ -1,0 +1,217 @@
+{
+  "val@0.5": {
+    "micro_precision": 0.6153528683450268,
+    "micro_recall": 0.46916299559471364,
+    "micro_f1": 0.5324049276914836,
+    "macro_f1": 0.45360507658964033,
+    "mAP": 0.51193933195981,
+    "hamming_loss": 0.06636259977194983,
+    "exact_match": 0.7443304193589256,
+    "n_rows": 7893,
+    "n_full_rows": 7893,
+    "per_label": {
+      "curiosity_gap": {
+        "precision": 0.6358511837655016,
+        "recall": 0.533585619678335,
+        "f1": 0.5802469135802469,
+        "ap": 0.6454799604413359,
+        "support_pos": 1057,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "exaggeration": {
+        "precision": 0.6115702479338843,
+        "recall": 0.357487922705314,
+        "f1": 0.4512195121951219,
+        "ap": 0.5396607340403479,
+        "support_pos": 828,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "emotional_bait": {
+        "precision": 0.5894941634241245,
+        "recall": 0.4871382636655949,
+        "f1": 0.5334507042253521,
+        "ap": 0.5901817426983289,
+        "support_pos": 622,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "question_based": {
+        "precision": 0.6119402985074627,
+        "recall": 0.8261964735516373,
+        "f1": 0.7031082529474812,
+        "ap": 0.6614989720729755,
+        "support_pos": 397,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "misleading_presentation": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "ap": 0.12287525054606235,
+        "support_pos": 274,
+        "n_known": 7893,
+        "threshold": 0.5
+      }
+    }
+  },
+  "test@0.5": {
+    "micro_precision": 0.6277219430485762,
+    "micro_recall": 0.47168030207677786,
+    "micro_f1": 0.5386273805246138,
+    "macro_f1": 0.4628646143868143,
+    "mAP": 0.5231374209660741,
+    "hamming_loss": 0.06507031546940327,
+    "exact_match": 0.747371088306094,
+    "n_rows": 7893,
+    "n_full_rows": 7893,
+    "per_label": {
+      "curiosity_gap": {
+        "precision": 0.6280417149478563,
+        "recall": 0.5127719962157048,
+        "f1": 0.5645833333333334,
+        "ap": 0.6329482370914158,
+        "support_pos": 1057,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "exaggeration": {
+        "precision": 0.6573875802997858,
+        "recall": 0.37077294685990336,
+        "f1": 0.4741312741312741,
+        "ap": 0.5415350669688379,
+        "support_pos": 828,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "emotional_bait": {
+        "precision": 0.5949119373776908,
+        "recall": 0.4887459807073955,
+        "f1": 0.5366284201235657,
+        "ap": 0.5895164299916299,
+        "support_pos": 622,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "question_based": {
+        "precision": 0.6318681318681318,
+        "recall": 0.8690176322418136,
+        "f1": 0.7317073170731708,
+        "ap": 0.6907635206669954,
+        "support_pos": 397,
+        "n_known": 7893,
+        "threshold": 0.5
+      },
+      "misleading_presentation": {
+        "precision": 1.0,
+        "recall": 0.0036496350364963502,
+        "f1": 0.007272727272727273,
+        "ap": 0.16092385011149146,
+        "support_pos": 274,
+        "n_known": 7893,
+        "threshold": 0.5
+      }
+    }
+  },
+  "per_label_thresholds": [
+    0.35,
+    0.22,
+    0.28,
+    0.15,
+    0.12
+  ],
+  "test@tuned": {
+    "micro_precision": 0.4768699654775604,
+    "micro_recall": 0.6519823788546255,
+    "micro_f1": 0.5508440781603083,
+    "macro_f1": 0.5244508276262264,
+    "mAP": 0.5231374209660741,
+    "hamming_loss": 0.08562016977068289,
+    "exact_match": 0.698340301533004,
+    "n_rows": 7893,
+    "n_full_rows": 7893,
+    "per_label": {
+      "curiosity_gap": {
+        "precision": 0.556642216788916,
+        "recall": 0.6461684011352885,
+        "f1": 0.5980735551663746,
+        "ap": 0.6329482370914158,
+        "support_pos": 1057,
+        "n_known": 7893,
+        "threshold": 0.35
+      },
+      "exaggeration": {
+        "precision": 0.44407345575959933,
+        "recall": 0.642512077294686,
+        "f1": 0.5251727541954591,
+        "ap": 0.5415350669688379,
+        "support_pos": 828,
+        "n_known": 7893,
+        "threshold": 0.22
+      },
+      "emotional_bait": {
+        "precision": 0.4766355140186916,
+        "recall": 0.6559485530546624,
+        "f1": 0.5520974289580514,
+        "ap": 0.5895164299916299,
+        "support_pos": 622,
+        "n_known": 7893,
+        "threshold": 0.28
+      },
+      "question_based": {
+        "precision": 0.5913461538461539,
+        "recall": 0.929471032745592,
+        "f1": 0.7228207639569051,
+        "ap": 0.6907635206669954,
+        "support_pos": 397,
+        "n_known": 7893,
+        "threshold": 0.15
+      },
+      "misleading_presentation": {
+        "precision": 0.18181818181818182,
+        "recall": 0.291970802919708,
+        "f1": 0.22408963585434172,
+        "ap": 0.16092385011149146,
+        "support_pos": 274,
+        "n_known": 7893,
+        "threshold": 0.12
+      }
+    }
+  },
+  "method": "finetune",
+  "best_epoch": 2,
+  "train_seconds": 2006,
+  "peak_gpu_gb": 3.83,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.2339559457856471,
+      "val_mAP": 0.48222633766617173,
+      "val_macro_f1@0.5": 0.40303755979790823,
+      "val_micro_f1@0.5": 0.4838212634822804
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.15919169177565298,
+      "val_mAP": 0.51193933195981,
+      "val_macro_f1@0.5": 0.45360507658964033,
+      "val_micro_f1@0.5": 0.5324049276914836
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.13023453791469297,
+      "val_mAP": 0.502688870768645,
+      "val_macro_f1@0.5": 0.44669829499556,
+      "val_micro_f1@0.5": 0.5216599927193302
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.10551657374904588,
+      "val_mAP": 0.49754281971077524,
+      "val_macro_f1@0.5": 0.4477872829863365,
+      "val_micro_f1@0.5": 0.515676872002951
+    }
+  ]
+}

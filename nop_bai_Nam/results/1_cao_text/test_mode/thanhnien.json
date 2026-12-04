@@ -1,0 +1,36 @@
+{
+  "site": "thanhnien",
+  "verdict": "PASS",
+  "reasons": [],
+  "tested_at": "2026-10-17T08:50:21+07:00",
+  "articles_ok": 10,
+  "articles_tested": 10,
+  "custom_urls": false,
+  "missing_fields": {
+    "title": 0,
+    "og_title": 0,
+    "sapo": 0,
+    "content": 0,
+    "author": 0,
+    "published_date": 0,
+    "category": 0
+  },
+  "og_title_diff": 0,
+  "discovery": {
+    "total_urls": 1000,
+    "by_method": {
+      "sitemap": 733,
+      "sitemap~": 267
+    },
+    "by_year": {
+      "2022": 199,
+      "2023": 200,
+      "2024": 200,
+      "2025": 201,
+      "2026": 200
+    },
+    "by_category": {
+      "?": 1000
+    }
+  }
+}
