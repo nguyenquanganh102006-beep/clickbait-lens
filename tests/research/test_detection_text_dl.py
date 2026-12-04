@@ -292,6 +292,9 @@ def test_v2_split_dir_slim_roundtrip_and_leakage_guard(tmp_path):
         backbone=TextBackbone(_DummyEnc(16), 16),
     )
     assert "__v2-0__" in res["run_id"]
+    ckpt_p = Path(res["best_checkpoint"])
+    assert ckpt_p.is_file() and not ckpt_p.with_name("last.pt").exists()
+    assert torch.load(ckpt_p, map_location="cpu", weights_only=True)["optimizer_state_dict"] is None
     metrics = json.loads(Path(res["metrics_path"]).read_text(encoding="utf-8"))
     assert metrics["dataset_version"] == "2.0"
     found = find_completed_run(cfg, out, "2.0")

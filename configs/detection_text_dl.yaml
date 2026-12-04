@@ -25,10 +25,10 @@ presets:
   d2_2_me5: {experiment_id: d2_2_finetune_title, text: {use_e5_prefix: true}, model: {name: me5-d2-2, backbone_id: intfloat/multilingual-e5-base}, training: {epochs: 5, batch_size: 32, eval_batch_size: 64, grad_accum_steps: 1}}
 
   # D2.3: Title + Content | Concatenation & long-text strategies (P1, P2, P4)
-  d2_3_p1_trunc_xlmr: {experiment_id: d2_3_concat, text: {strategy: head_only, max_length: 512}, model: {name: xlmr-d2-3-p1, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}, training: {batch_size: 8, grad_accum_steps: 4}}
-  d2_3_p2_headtail_xlmr: {experiment_id: d2_3_concat, text: {strategy: head_tail, max_length: 512}, model: {name: xlmr-d2-3-p2, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}, training: {batch_size: 8, grad_accum_steps: 4}}
-  d2_3_p4a_bm25_xlmr: {experiment_id: d2_3_concat, text: {strategy: rpr_bm25, max_length: 512}, model: {name: xlmr-d2-3-p4a, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}, training: {batch_size: 8, grad_accum_steps: 4}}
-  d2_3_p4b_e5_xlmr: {experiment_id: d2_3_concat, text: {strategy: rpr_e5, max_length: 512}, model: {name: xlmr-d2-3-p4b, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: true}, training: {batch_size: 8, grad_accum_steps: 4}}
+  d2_3_p1_trunc_xlmr: {experiment_id: d2_3_concat, text: {strategy: head_only, max_length: 512}, model: {name: xlmr-d2-3-p1, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: false}, training: {batch_size: 8, grad_accum_steps: 4}}
+  d2_3_p2_headtail_xlmr: {experiment_id: d2_3_concat, text: {strategy: head_tail, max_length: 512}, model: {name: xlmr-d2-3-p2, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: false}, training: {batch_size: 8, grad_accum_steps: 4}}
+  d2_3_p4a_bm25_xlmr: {experiment_id: d2_3_concat, text: {strategy: rpr_bm25, max_length: 512}, model: {name: xlmr-d2-3-p4a, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: false}, training: {batch_size: 8, grad_accum_steps: 4}}
+  d2_3_p4b_e5_xlmr: {experiment_id: d2_3_concat, text: {strategy: rpr_e5, max_length: 512}, model: {name: xlmr-d2-3-p4b, backbone_id: FacebookAI/xlm-roberta-base, gradient_checkpointing: false}, training: {batch_size: 8, grad_accum_steps: 4}}
   d2_3_p2_headtail_phobert: {experiment_id: d2_3_concat, text: {strategy: head_tail, max_length: 256, max_title_tokens: 48, word_segment: true}, model: {name: phobert-d2-3-p2, backbone_id: vinai/phobert-base-v2}}
 
   # D2.4: Title + Content | Dual encoder

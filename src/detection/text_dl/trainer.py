@@ -7,7 +7,9 @@ import json
 import math
 import random
 import re
+import shutil
 import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -350,11 +352,16 @@ def _collate_fn(
 
 
 def _to_dev(b: dict[str, Any], dev: torch.device) -> dict[str, Any]:
+    nb = dev.type == "cuda"
     return {
         k: (
-            v.to(dev)
+            v.to(dev, non_blocking=nb)
             if isinstance(v, torch.Tensor)
-            else ({dk: dv.to(dev) for dk, dv in v.items()} if isinstance(v, dict) else v)
+            else (
+                {dk: dv.to(dev, non_blocking=nb) for dk, dv in v.items()}
+                if isinstance(v, dict)
+                else v
+            )
         )
         for k, v in b.items()
     }
@@ -607,15 +614,26 @@ def run_experiment(
     events = run_path / "events.jsonl"
 
     collate = _collate_fn(exp, pad_id, int(cfg["text"]["max_chunks"]))
+    pin = dev.type == "cuda"
     tr_loader = DataLoader(
         tr_prep,
         batch_size=int(tcfg["batch_size"]),
         shuffle=True,
         generator=torch.Generator().manual_seed(seed),
         collate_fn=collate,
+        pin_memory=pin,
     )
     va_loader = DataLoader(
-        va_prep, batch_size=int(tcfg["eval_batch_size"]), shuffle=False, collate_fn=collate
+        va_prep,
+        batch_size=int(tcfg["eval_batch_size"]),
+        shuffle=False,
+        collate_fn=collate,
+        pin_memory=pin,
+    )
+    print(
+        f"[{mcfg['name']}] Ready ({prov['dataset_version']}): train={len(tr_prep)}, "
+        f"val={len(va_prep)}, device={dev}",
+        flush=True,
     )
 
     epochs, accum = int(tcfg["epochs"]), int(tcfg["grad_accum_steps"])
@@ -662,61 +680,77 @@ def run_experiment(
         Path(output_root) / "checkpoints" / run_id,
         Path(output_root) / "results" / run_id,
     )
-    best_ckpt, last_ckpt = ckpt_dir / "best.pt", ckpt_dir / "last.pt"
+    best_ckpt = ckpt_dir / "best.pt"
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
     best_f1, best_ep, bad, step = -1.0, 0, 0, 0
     t_tr = time.perf_counter()
-    for ep in range(1, epochs + 1):
-        model.train()
-        opt.zero_grad(set_to_none=True)
-        loss_sum = 0.0
-        for bi, batch in enumerate(tr_loader, 1):
-            b = _to_dev(batch, dev)
-            with torch.amp.autocast(device_type=dev.type, dtype=torch.float16, enabled=fp16):
-                loss, _ = compute_loss(model(b), b["targets"], b["masks"], task="detection")
-            scaler.scale(loss / accum).backward()
-            loss_sum += float(loss.detach().cpu())
-            if bi % accum == 0 or bi == len(tr_loader):
-                scaler.unscale_(opt)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                scaler.step(opt)
-                scaler.update()
-                opt.zero_grad(set_to_none=True)
-                sched.step()
-                step += 1
+    with tempfile.TemporaryDirectory(prefix="cb_ckpt_") as tmp_dir:
+        local_best = Path(tmp_dir) / "best.pt"
+        for ep in range(1, epochs + 1):
+            model.train()
+            opt.zero_grad(set_to_none=True)
+            loss_sum = 0.0
+            for bi, batch in enumerate(tr_loader, 1):
+                b = _to_dev(batch, dev)
+                with torch.amp.autocast(device_type=dev.type, dtype=torch.float16, enabled=fp16):
+                    loss, _ = compute_loss(model(b), b["targets"], b["masks"], task="detection")
+                scaler.scale(loss / accum).backward()
+                loss_sum += float(loss.detach().cpu())
+                if bi % accum == 0 or bi == len(tr_loader):
+                    scaler.unscale_(opt)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    prev_scale = scaler.get_scale() if fp16 else None
+                    scaler.step(opt)
+                    scaler.update()
+                    opt.zero_grad(set_to_none=True)
+                    if not fp16 or scaler.get_scale() >= prev_scale:
+                        sched.step()
+                    step += 1
 
-        va_out = _predict(model, va_loader, dev, fp16)
-        f1_05 = float(
-            eval_metrics(va_out["logits"], va_out["targets"], va_out["masks"], 0.5)["macro_f1"]
-            or 0.0
-        )
-        log_event(
-            events,
-            event="epoch",
-            step=step,
-            epoch=ep,
-            train_loss=loss_sum / max(1, len(tr_loader)),
-            val_macro_f1_05=f1_05,
-        )
-        save_checkpoint(last_ckpt, model, opt, metadata=meta, step=step, config=cfg)
-        if f1_05 > best_f1:
-            best_f1, best_ep, bad = f1_05, ep, 0
-            save_checkpoint(best_ckpt, model, opt, metadata=meta, step=step, config=cfg)
-        else:
-            bad += 1
+            va_out = _predict(model, va_loader, dev, fp16)
+            f1_05 = float(
+                eval_metrics(va_out["logits"], va_out["targets"], va_out["masks"], 0.5)["macro_f1"]
+                or 0.0
+            )
+            ep_loss = loss_sum / max(1, len(tr_loader))
+            log_event(
+                events,
+                event="epoch",
+                step=step,
+                epoch=ep,
+                train_loss=ep_loss,
+                val_macro_f1_05=f1_05,
+            )
+            if f1_05 > best_f1:
+                best_f1, best_ep, bad = f1_05, ep, 0
+                save_checkpoint(local_best, model, None, metadata=meta, step=step, config=cfg)
+            else:
+                bad += 1
+            print(
+                f"[{mcfg['name']}] Epoch {ep}/{epochs} | loss={ep_loss:.4f} | "
+                f"val_f1@0.5={f1_05:.4f} | best={best_f1:.4f} | "
+                f"elapsed={(time.perf_counter() - t_tr) / 60:.1f}m",
+                flush=True,
+            )
             if bad >= int(tcfg["early_stopping_patience"]):
                 break
 
-    train_sec = time.perf_counter() - t_tr + feat_sec
-    vram_mb = float(torch.cuda.max_memory_allocated() / (1024**2)) if dev.type == "cuda" else 0.0
-    load_checkpoint(
-        best_ckpt,
-        model,
-        expected_split_sha256=prov["split_assignments_sha256"],
-        expected_schema_sha256=prov["label_schema_sha256"],
-    )
+        train_sec = time.perf_counter() - t_tr + feat_sec
+        vram_mb = (
+            float(torch.cuda.max_memory_allocated() / (1024**2)) if dev.type == "cuda" else 0.0
+        )
+        load_checkpoint(
+            local_best,
+            model,
+            expected_split_sha256=prov["split_assignments_sha256"],
+            expected_schema_sha256=prov["label_schema_sha256"],
+        )
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        tmp_dst = best_ckpt.with_suffix(".pt.tmp")
+        shutil.copy2(local_best, tmp_dst)
+        tmp_dst.replace(best_ckpt)
     final = _predict(model, va_loader, dev, fp16)
     thr = tune_threshold(final["logits"], final["targets"], final["masks"])
     write_json(
