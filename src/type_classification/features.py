@@ -1,7 +1,9 @@
 """Frozen embeddings for the official dataset, cached once per modality."""
 
+import csv
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -20,8 +22,23 @@ TOKEN = re.compile(r"\w+", re.UNICODE)
 
 
 def dataset_rows(root, split):
-    records = {r["article_id"]: r for r in read_csv(root / "data.csv")}
-    rows = [records[r["article_id"]] for r in read_csv(root / "splits" / f"{split}.csv")]
+    ids = [row["article_id"] for row in read_csv(root / "splits" / f"{split}.csv")]
+    wanted = set(ids)
+    if len(wanted) != len(ids):
+        raise ValueError(f"Repeated article ID in {split} membership")
+    records = {}
+    csv.field_size_limit(10_000_000)
+    with (root / "data.csv").open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            aid = row["article_id"]
+            if aid not in wanted:
+                continue
+            if aid in records:
+                raise ValueError(f"Repeated dataset article ID: {aid}")
+            records[aid] = row
+    if records.keys() != wanted:
+        raise ValueError(f"Dataset is missing article IDs from {split}")
+    rows = [records[aid] for aid in ids]
     if any(r["split"] != split for r in rows):
         raise ValueError("Split does not match dataset")
     return rows
@@ -99,7 +116,53 @@ def encode_images(rows, model, processor, root, device, batch_size):
     return {"image": np.concatenate(vectors), "image_mask": np.ones(len(rows), dtype=bool)}
 
 
-def cache_features(root, output, splits, modality, device, batch_size, chunks, length, limit=None):
+def reusable_image_vectors(root, cache, settings):
+    metadata = json.loads((cache / "settings.json").read_text())
+    for key in ("version", "model", "revision", "modality", "dtype"):
+        if metadata.get(key) != settings[key]:
+            raise ValueError(f"Incompatible vision cache setting: {key}")
+    for key, filename in (
+        ("split_sha256", "split_assignments.csv"),
+        ("data_sha256", "data.csv"),
+        ("image_manifest_sha256", "image_manifest.csv"),
+    ):
+        if metadata.get(key) != file_sha256(root / filename):
+            raise ValueError(f"Source vision cache does not match {filename}")
+
+    image_hashes = {
+        row["article_id"]: row.get("image_sha256") or row["file_sha256"]
+        for row in read_csv(root / "image_manifest.csv")
+    }
+    vectors = {}
+    shards = {}
+    for split in ("train", "validation", "test"):
+        membership = [row["article_id"] for row in read_csv(root / "splits" / f"{split}.csv")]
+        membership = membership[:metadata["limit"]]
+        for path in sorted(cache.glob(f"{split}-[0-9][0-9][0-9][0-9][0-9][0-9].npz")):
+            offset = int(path.stem.rsplit("-", 1)[1])
+            expected = membership[offset:offset + 512]
+            with np.load(path) as shard:
+                ids, images, mask = (shard[k] for k in ("ids", "image", "image_mask"))
+                if (
+                    not expected or ids.tolist() != expected or images.ndim != 2
+                    or len(ids) != len(images) or images.dtype != np.float16
+                    or mask.shape != ids.shape or mask.dtype != np.bool_
+                    or not np.isfinite(images).all()
+                ):
+                    raise ValueError(f"Invalid reusable image vectors: {path}")
+                for article_id, image, valid in zip(ids, images, mask):
+                    if valid:
+                        vectors.setdefault(image_hashes[article_id], image)
+            shards[path.name] = file_sha256(path)
+    if not vectors:
+        raise ValueError("No reusable image vectors found")
+    return vectors, shards
+
+
+def cache_features(
+    root, output, splits, modality, device, batch_size, chunks, length, limit=None,
+    reuse_images=None,
+):
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
     from transformers import AutoImageProcessor, AutoModel, AutoTokenizer, SiglipVisionModel
@@ -137,6 +200,19 @@ def cache_features(root, output, splits, modality, device, batch_size, chunks, l
     }
     if modality == "image":
         settings["image_manifest_sha256"] = file_sha256(root / "image_manifest.csv")
+    reused = {}
+    target_hashes = {}
+    if reuse_images is not None:
+        reuse_root, reuse_cache = reuse_images
+        reused, source_shards = reusable_image_vectors(reuse_root, reuse_cache, settings)
+        target_hashes = {
+            row["article_id"]: row.get("image_sha256") or row["file_sha256"]
+            for row in read_csv(root / "image_manifest.csv")
+        }
+        settings["reused_from"] = {
+            "settings_sha256": file_sha256(reuse_cache / "settings.json"),
+            "shards": source_shards,
+        }
     identity = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
     directory = output / f"{modality}-{identity}"
     directory.mkdir(parents=True, exist_ok=True)
@@ -166,11 +242,25 @@ def cache_features(root, output, splits, modality, device, batch_size, chunks, l
                     arrays = encode_text(
                         shard, model, processor, device, batch_size, chunks, length
                     )
-                else:
+                elif reuse_images is None:
                     arrays = encode_images(shard, model, processor, root, device, batch_size)
+                else:
+                    expected_hashes = [target_hashes[article_id] for article_id in ids]
+                    for row, expected in zip(shard, expected_hashes):
+                        if file_sha256(root / row["image_path"]) != expected:
+                            raise ValueError(f"Image content differs from manifest: {row['article_id']}")
+                    existing = [reused.get(digest) for digest in expected_hashes]
+                    new_indexes = [i for i, vector in enumerate(existing) if vector is None]
+                    if new_indexes:
+                        inputs = [shard[i] for i in new_indexes]
+                        fresh = encode_images(inputs, model, processor, root, device, batch_size)
+                        for index, vector in zip(new_indexes, fresh["image"]):
+                            existing[index] = vector
+                    arrays = {"image": np.stack(existing), "image_mask": np.ones(len(shard), bool)}
+                    print(f"Reused {len(ids) - len(new_indexes)}/{len(ids)} in shard", flush=True)
             if not all(np.isfinite(v).all() for v in arrays.values()):
                 raise ValueError(f"Nonfinite embeddings: {path}")
-            temporary = path.with_suffix(".tmp.npz")
+            temporary = path.with_name(f"{path.stem}-{os.getpid()}.tmp.npz")
             np.savez(temporary, ids=ids, **arrays)
             temporary.replace(path)
             print(f"{modality} {split}: {start + len(shard)}/{len(rows)}", flush=True)
@@ -180,8 +270,11 @@ def cache_features(root, output, splits, modality, device, batch_size, chunks, l
 def load_features(root, split, text_cache, image_cache=None):
     arrays = {}
     ids = None
-    settings = json.loads((text_cache / "settings.json").read_text())
-    for cache in [text_cache, image_cache]:
+    primary_cache = text_cache if text_cache is not None else image_cache
+    if primary_cache is None:
+        raise ValueError("At least one feature cache is required")
+    settings = json.loads((primary_cache / "settings.json").read_text())
+    for cache, is_image in ((text_cache, False), (image_cache, True)):
         if cache is None:
             continue
         metadata = json.loads((cache / "settings.json").read_text())
@@ -189,8 +282,12 @@ def load_features(root, split, text_cache, image_cache=None):
             "data_sha256"
         ] != file_sha256(root / "data.csv"):
             raise ValueError("Cache belongs to a different dataset")
+        if is_image and metadata.get("image_manifest_sha256") != file_sha256(
+            root / "image_manifest.csv"
+        ):
+            raise ValueError("Vision cache belongs to a different image manifest")
         pieces = {}
-        for path in sorted(cache.glob(f"{split}-*.npz")):
+        for path in sorted(cache.glob(f"{split}-[0-9][0-9][0-9][0-9][0-9][0-9].npz")):
             with np.load(path) as shard:
                 for field in shard.files:
                     pieces.setdefault(field, []).append(shard[field])

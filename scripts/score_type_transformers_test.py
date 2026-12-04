@@ -57,7 +57,7 @@ def inference(root, rows, cfg, directory, device, split, cache, segmenters):
     image = None
     if cfg.get("image_cache"):
         cache_ids, data = load_features(
-            root, split, Path(cfg["text_cache"]), Path(cfg["image_cache"])
+            root, split, None, Path(cfg["image_cache"])
         )
         if cache_ids != [row["article_id"] for row in rows]:
             raise ValueError("Image cache IDs differ from split")

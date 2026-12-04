@@ -109,7 +109,7 @@ def run(args):
     with np.load(ROOT / "data/local/type-tokens" / f"{key}.npz") as archive:
         vx, vm = (torch.from_numpy(archive[k]).to(device) for k in ("vx", "vm"))
     ids, features = load_features(
-        root, "validation", Path(config["text_cache"]), Path(config["image_cache"])
+        root, "validation", None, Path(config["image_cache"])
     )
     partition = read_csv(partition_path)
     if ids != [r["article_id"] for r in partition]:
@@ -187,8 +187,9 @@ def run(args):
         summary[name] = {
             "macro_f1": outcome["macro_f1"],
             "misleading": outcome["by_label"]["misleading_presentation"],
-            "misleading_subtype_recall": outcome["misleading_subtype_recall"],
         }
+        if "misleading_subtype_recall" in outcome:
+            summary[name]["misleading_subtype_recall"] = outcome["misleading_subtype_recall"]
     (args.output / "summary.json").write_text(
         json.dumps(
             {
@@ -207,8 +208,9 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("run", "output", "subtype-source"):
+    for field in ("run", "output"):
         parser.add_argument("--" + field, required=True, type=Path)
+    parser.add_argument("--subtype-source", type=Path)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--body-windows", action="store_true")
     run(parser.parse_args())

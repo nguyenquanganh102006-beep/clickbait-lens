@@ -434,7 +434,7 @@ def run(args):
     if args.image_cache:
         vectors = []
         for split, rows in (("train", train), ("validation", valid)):
-            ids, data = load_features(args.dataset_root, split, args.text_cache, args.image_cache)
+            ids, data = load_features(args.dataset_root, split, None, args.image_cache)
             if ids != [r["article_id"] for r in rows]:
                 raise ValueError("Vision cache does not match the text rows")
             vectors.append((data["image"] * data["image_mask"][:, None]).to(device))
@@ -735,8 +735,6 @@ if __name__ == "__main__":
         p.error("Subtype supervision requires --subtype-csv")
     if args.train_overlay and (args.vote_source or args.aux_subtype):
         p.error("The label correction control must compare the reviewed labels directly")
-    if args.image_cache and not args.text_cache:
-        p.error("Image fusion requires --text-cache and --image-cache")
     if args.title_only and (args.focus_body or args.evidence_source or args.image_cache):
         p.error("Title-only mode cannot use body windows or images")
     if args.passage_source and (

@@ -147,7 +147,7 @@ def predict(root, rows, member, device, split, tokenizer_cache, return_passages=
     images = None
     if config.get("image_cache"):
         cache_ids, data = load_features(
-            root, split, Path(config["text_cache"]), Path(config["image_cache"])
+            root, split, None, Path(config["image_cache"])
         )
         if cache_ids != [r["article_id"] for r in rows]:
             raise ValueError("Image cache does not align with the evaluation split")
