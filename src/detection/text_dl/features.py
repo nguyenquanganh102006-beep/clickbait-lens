@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -84,6 +85,7 @@ def precompute_rpr_e5(
     *,
     retriever_id: str = "intfloat/multilingual-e5-base",
     splits: Sequence[str] = ("train", "validation"),
+    manifest_dir: str | Path | None = None,
     batch_size: int = 64,
     max_samples: int | None = None,
 ) -> Path:
@@ -111,11 +113,13 @@ def precompute_rpr_e5(
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8") as f:
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
         for i, sp in enumerate(splits):
             ds = TextClickbaitDataset(
                 dataset_root,
                 sp,
+                manifest_dir=manifest_dir,
                 verify_checksums=(i == 0),
                 allow_pseudo_test=(sp == "test"),
                 max_samples=max_samples,
@@ -141,4 +145,5 @@ def precompute_rpr_e5(
                         )
                         + "\n"
                     )
+    os.replace(tmp, out)
     return out

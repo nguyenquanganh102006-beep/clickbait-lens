@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import math
 import random
 import re
+import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -25,7 +28,13 @@ from src.common.contracts import (
 )
 from src.common.dataset import file_sha256
 from src.common.metrics import classification_metrics, compute_metrics
-from src.common.runtime import load_checkpoint, log_event, new_run, save_checkpoint, write_json
+from src.common.runtime import (
+    canonical_hash,
+    load_checkpoint,
+    log_event,
+    save_checkpoint,
+    write_json,
+)
 from src.detection.text_dl.dataset import (
     BM25Scorer,
     REPO_ROOT,
@@ -396,6 +405,92 @@ def _prep_d21(ds: TextClickbaitDataset, emb: torch.Tensor) -> _ListDS:
     )
 
 
+def _resolve_mdir(val: str | Path | None) -> Path | None:
+    if not val:
+        return None
+    p = Path(val)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
+def _init_run(
+    cfg: dict[str, Any], output_root: str | Path, dataset_version: str
+) -> tuple[str, Path, dict[str, Any]]:
+    """Create run directories and metadata using the actual dataset version slug (`v1-0`, `v2-0`)."""
+    root = Path(output_root)
+    ver_slug = str(dataset_version).replace(".", "-")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = (
+        f"{cfg['task']}__{cfg['model']['name']}__v{ver_slug}"
+        f"__s{cfg['seed']}__{stamp}__{canonical_hash(cfg)[:8]}"
+    )
+    path = root / "experiments" / run_id
+    path.mkdir(parents=True, exist_ok=False)
+    for folder in ("checkpoints", "results"):
+        (root / folder / run_id).mkdir(parents=True, exist_ok=False)
+    (path / "config.yaml").write_text(
+        yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    try:
+        commit = subprocess.check_output(
+            ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], text=True
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "-C", str(REPO_ROOT), "status", "--porcelain", "--untracked-files=no"],
+                text=True,
+            ).strip()
+        )
+    except (OSError, subprocess.CalledProcessError):
+        commit, dirty = "unknown", True
+    versions = {}
+    for name in ("torch", "numpy", "Pillow", "PyYAML"):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = "unavailable"
+    meta = {
+        "run_id": run_id,
+        "format_version": "1.0",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "git_commit": commit,
+        "git_dirty": dirty,
+        "config_sha256": canonical_hash(cfg),
+        "versions": versions,
+        "seed": cfg["seed"],
+        "run_mode": cfg["run_mode"],
+    }
+    return run_id, path, meta
+
+
+def find_completed_run(
+    cfg: dict[str, Any], output_root: str | Path, dataset_version: str
+) -> dict[str, Any] | None:
+    """Return existing `metrics.json` summary if this preset+seed+version already completed."""
+    root = Path(output_root)
+    ver_slug = str(dataset_version).replace(".", "-")
+    seed = int(cfg.get("train_seed", 42))
+    pattern = f"{cfg['task']}__{cfg['model']['name']}__v{ver_slug}__*/metrics.json"
+    for mp in sorted((root / "results").glob(pattern), reverse=True):
+        d = json.loads(mp.read_text(encoding="utf-8"))
+        if (
+            d.get("experiment_id") == cfg["experiment_id"]
+            and d.get("backbone_id") == cfg["model"]["backbone_id"]
+            and d.get("long_text_strategy") == cfg["text"]["strategy"]
+            and int(d.get("train_seed", -1)) == seed
+            and bool(d.get("official_benchmark")) == bool(cfg["evaluation"]["official_benchmark"])
+            and (root / "checkpoints" / d["run_id"] / "best.pt").is_file()
+        ):
+            return {
+                "skipped": True,
+                "run_id": d["run_id"],
+                "best_checkpoint": str(root / "checkpoints" / d["run_id"] / "best.pt"),
+                "metrics_path": str(mp),
+                "val_macro_f1": d["metrics"]["detection"]["macro_f1"],
+                "best_threshold": d["detection_threshold"],
+            }
+    return None
+
+
 def run_experiment(
     cfg: dict[str, Any],
     *,
@@ -419,11 +514,7 @@ def run_experiment(
     )
     fp16 = dev.type == "cuda" and cfg["training"]["precision"] == "fp16"
     dcfg, mcfg, tcfg = cfg["data"], cfg["model"], cfg["training"]
-    mdir = (
-        Path(dcfg["manifest_dir"])
-        if Path(dcfg["manifest_dir"]).is_absolute()
-        else REPO_ROOT / dcfg["manifest_dir"]
-    )
+    mdir = _resolve_mdir(dcfg.get("manifest_dir"))
     exp = cfg["experiment_id"]
 
     tr_ds = TextClickbaitDataset(
@@ -494,8 +585,9 @@ def run_experiment(
         va_prep, va_st = _encode_split(va_ds, cfg, tok, bm25, rpr)
         model = build_model(cfg, backbone=backbone).to(dev)
 
-    run_id, run_path, meta = new_run(cfg, output_root)
     prov = tr_ds.provenance
+    cfg = _merge(cfg, {"data": {"dataset_version": prov["dataset_version"]}})
+    run_id, run_path, meta = _init_run(cfg, output_root, prov["dataset_version"])
     meta.update(
         experiment_id=exp,
         train_seed=seed,
@@ -659,6 +751,7 @@ def run_experiment(
     payload = {
         "format_version": "1.0",
         "run_id": run_id,
+        "dataset_version": prov["dataset_version"],
         "experiment_id": exp,
         "train_seed": seed,
         "backbone_id": mcfg["backbone_id"],
@@ -722,13 +815,9 @@ def evaluate_frozen(
     thr_doc = json.loads(ckpt.with_name("thresholds.json").read_text(encoding="utf-8"))
     thr = float(thr_doc["detection"])
     mdir = (
-        Path(manifest_dir)
+        _resolve_mdir(manifest_dir)
         if manifest_dir
-        else (
-            Path(cfg["data"]["manifest_dir"])
-            if Path(cfg["data"]["manifest_dir"]).is_absolute()
-            else REPO_ROOT / cfg["data"]["manifest_dir"]
-        )
+        else _resolve_mdir(cfg["data"].get("manifest_dir"))
     )
 
     ds = TextClickbaitDataset(
@@ -826,6 +915,7 @@ def evaluate_frozen(
     write_predictions(out_dir / "predictions.jsonl", recs, pred["ids"])
     res = {
         "run_id": meta["run_id"],
+        "dataset_version": prov["dataset_version"],
         "split": split,
         "label_origin": ds.target_origin,
         "n": len(recs),

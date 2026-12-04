@@ -1,4 +1,4 @@
-"""CLI for text-based clickbait detection: profile, cache-rpr, train, eval, compare."""
+"""CLI for text-based clickbait detection: prepare-slim, profile, cache-rpr, train, eval, compare."""
 
 from __future__ import annotations
 
@@ -10,9 +10,20 @@ from typing import Any
 
 import numpy as np
 
-from src.detection.text_dl.dataset import TextClickbaitDataset, normalize_text, word_segmenter
+from src.detection.text_dl.dataset import (
+    TextClickbaitDataset,
+    export_slim_text_dataset,
+    normalize_text,
+    verify_text_dataset,
+    word_segmenter,
+)
 from src.detection.text_dl.features import load_tokenizer, precompute_rpr_e5
-from src.detection.text_dl.trainer import evaluate_frozen, load_config, run_experiment
+from src.detection.text_dl.trainer import (
+    evaluate_frozen,
+    find_completed_run,
+    load_config,
+    run_experiment,
+)
 
 
 def _pct(vals: list[int]) -> dict[str, float]:
@@ -150,8 +161,14 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Detection text-DL runner")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    sps = sub.add_parser("prepare-slim")
+    sps.add_argument("--dataset-root", required=True)
+    sps.add_argument("--output-dir", required=True)
+    sps.add_argument("--manifest-dir", default=None)
+
     sp = sub.add_parser("profile")
     sp.add_argument("--dataset-root", required=True)
+    sp.add_argument("--manifest-dir", default=None)
     sp.add_argument(
         "--models",
         nargs="+",
@@ -166,23 +183,28 @@ def main() -> None:
     sr = sub.add_parser("cache-rpr")
     sr.add_argument("--dataset-root", required=True)
     sr.add_argument("--output", required=True)
+    sr.add_argument("--splits", nargs="+", default=["train", "validation"])
+    sr.add_argument("--manifest-dir", default=None)
 
     st = sub.add_parser("train")
     st.add_argument("--config", default="configs/detection_text_dl.yaml")
     st.add_argument("--preset", required=True)
     st.add_argument("--dataset-root", required=True)
     st.add_argument("--output-root", default=".")
+    st.add_argument("--manifest-dir", default=None)
     st.add_argument("--train-seed", type=int, default=None)
     st.add_argument("--rpr-cache", default=None)
     st.add_argument("--epochs", type=int, default=None)
     st.add_argument("--max-train-samples", type=int, default=None)
     st.add_argument("--max-val-samples", type=int, default=None)
     st.add_argument("--not-official", action="store_true")
+    st.add_argument("--skip-existing", action="store_true")
 
     se = sub.add_parser("eval")
     se.add_argument("--checkpoint", required=True)
     se.add_argument("--dataset-root", required=True)
     se.add_argument("--output", required=True)
+    se.add_argument("--manifest-dir", default=None)
     se.add_argument("--gold-csv", default=None)
     se.add_argument("--allow-pseudo-test", action="store_true")
     se.add_argument("--rpr-cache", default=None)
@@ -194,10 +216,20 @@ def main() -> None:
     sc.add_argument("--plot-dir", default=None)
 
     args = p.parse_args()
-    if args.cmd == "profile":
-        ds = TextClickbaitDataset(args.dataset_root, "train")
+    if args.cmd == "prepare-slim":
+        print(
+            json.dumps(
+                export_slim_text_dataset(
+                    args.dataset_root, args.output_dir, manifest_dir=args.manifest_dir
+                ),
+                indent=2,
+            )
+        )
+    elif args.cmd == "profile":
+        ds = TextClickbaitDataset(args.dataset_root, "train", manifest_dir=args.manifest_dir)
         rows = [ds[i] for i in range(len(ds))]
         rep = {
+            "dataset_version": ds.provenance["dataset_version"],
             "split": "train",
             "n": len(rows),
             "words": _pct([len(normalize_text(r["content"]).split()) for r in rows]),
@@ -215,9 +247,18 @@ def main() -> None:
             Path(args.output).write_text(txt + "\n", encoding="utf-8")
         print(txt)
     elif args.cmd == "cache-rpr":
-        print(precompute_rpr_e5(args.dataset_root, args.output))
+        print(
+            precompute_rpr_e5(
+                args.dataset_root,
+                args.output,
+                splits=args.splits,
+                manifest_dir=args.manifest_dir,
+            )
+        )
     elif args.cmd == "train":
         ov: dict[str, Any] = {}
+        if args.manifest_dir is not None:
+            ov.setdefault("data", {})["manifest_dir"] = args.manifest_dir
         if args.train_seed is not None:
             ov["train_seed"] = args.train_seed
         if args.rpr_cache:
@@ -230,10 +271,21 @@ def main() -> None:
             ov.setdefault("data", {})["max_val_samples"] = args.max_val_samples
         if args.not_official:
             ov.setdefault("evaluation", {})["official_benchmark"] = False
+        cfg = load_config(args.config, preset=args.preset, overrides=ov)
+        if args.skip_existing:
+            ver = verify_text_dataset(
+                args.dataset_root,
+                manifest_dir=cfg["data"].get("manifest_dir"),
+                allow_source_csv=bool(cfg["data"]["allow_source_csv"]),
+            )["dataset_version"]
+            existing = find_completed_run(cfg, args.output_root, ver)
+            if existing is not None:
+                print(json.dumps(existing, indent=2))
+                return
         print(
             json.dumps(
                 run_experiment(
-                    load_config(args.config, preset=args.preset, overrides=ov),
+                    cfg,
                     dataset_root=args.dataset_root,
                     output_root=args.output_root,
                 ),
@@ -247,6 +299,7 @@ def main() -> None:
                     args.checkpoint,
                     dataset_root=args.dataset_root,
                     output_dir=args.output,
+                    manifest_dir=args.manifest_dir,
                     gold_csv=args.gold_csv,
                     allow_pseudo_test=args.allow_pseudo_test,
                     rpr_cache=args.rpr_cache,

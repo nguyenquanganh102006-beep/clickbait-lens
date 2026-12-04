@@ -18,11 +18,17 @@ from src.detection.text_dl.dataset import (
     TextClickbaitDataset,
     encode_chunks,
     encode_pair,
+    export_slim_text_dataset,
     select_rpr,
 )
 from src.detection.text_dl.models import TextBackbone
 from src.detection.text_dl.run_experiments import render_comparison
-from src.detection.text_dl.trainer import evaluate_frozen, load_config, run_experiment
+from src.detection.text_dl.trainer import (
+    evaluate_frozen,
+    find_completed_run,
+    load_config,
+    run_experiment,
+)
 
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs" / "detection_text_dl.yaml"
 
@@ -199,3 +205,110 @@ def test_experiments_and_frozen_eval(tmp_path, preset):
         backbone=TextBackbone(_DummyEnc(16), 16),
     )
     assert ev["n"] == 2 and ev["label_origin"] == "pseudo"
+
+
+def _mini_dataset_v2(tmp: Path) -> Path:
+    d = tmp / "dataset_v2"
+    d.mkdir(parents=True)
+    rows, by_sp = [], {"train": [], "validation": [], "test": []}
+    for i in range(12):
+        sp = "train" if i < 6 else ("validation" if i < 10 else "test")
+        aid, lbl = f"v2_{i}", i % 2
+        rows.append(
+            {
+                "article_id": aid,
+                "title": f"Sốc v2 {i}" if lbl else f"Tin v2 {i}",
+                "content": f"Mở bài {i}. " + "nội dung " * 60 + f"\n\nKết bài {i}.",
+                "split": "",
+                "source": "baochinhphu.vn" if i % 2 == 0 else "saostar.vn",
+                "consistency_tc": "Consistent",
+                "clickbait_label": str(lbl),
+                "type_curiosity_gap": str(lbl),
+                "type_exaggeration": "0",
+                "type_emotional_bait": "0",
+                "type_question_based": "0",
+                "type_misleading_presentation": "0",
+                "annotation_raw_json": '{"huge": "' + "x" * 200 + '"}',
+                "merge_ready": "True",
+            }
+        )
+        by_sp[sp].append({"article_id": aid, "leakage_group_id": f"lg_{i}", "split": sp})
+    # Add an extra out-of-split row (like non-merge_ready rows in data_v2.csv).
+    rows.append({**rows[0], "article_id": "v2_dropped", "merge_ready": "False"})
+    with (d / "data_v2.csv").open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    for sp, items in by_sp.items():
+        with (d / f"{sp}.csv").open("w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["article_id", "leakage_group_id", "split"])
+            w.writeheader()
+            w.writerows(items)
+    return d
+
+
+def test_v2_split_dir_slim_roundtrip_and_leakage_guard(tmp_path):
+    raw_dir = _mini_dataset_v2(tmp_path)
+    slim_dir = tmp_path / "slim_v2"
+    summary = export_slim_text_dataset(raw_dir, slim_dir)
+    assert summary["dataset_version"] == "2.0"
+    assert summary["splits"]["train"]["n"] == 6 and summary["splits"]["test"]["n"] == 2
+    assert (slim_dir / "data_v2_text.csv").is_file()
+
+    tr_raw = TextClickbaitDataset(raw_dir, "train")
+    tr_slim = TextClickbaitDataset(slim_dir, "train")
+    assert tr_raw.provenance["dataset_version"] == "2.0"
+    assert tr_raw.provenance["csv_mode"] == "split_dir"
+    assert tr_slim.provenance["csv_mode"] == "slim"
+    assert (
+        tr_raw.provenance["split_assignments_sha256"]
+        == tr_slim.provenance["split_assignments_sha256"]
+    )
+    assert "source" not in tr_slim[0] and "annotation_raw_json" not in tr_slim.rows[0]
+    with pytest.raises(ValueError, match="not human gold"):
+        TextClickbaitDataset(slim_dir, "test")
+
+    out = tmp_path / "out_v2"
+    cfg = load_config(
+        CONFIG_PATH,
+        preset="d2_2_xlmr",
+        overrides={
+            "text": {"word_segment": False, "max_length": 32},
+            "model": {"hidden_dim": 16},
+            "training": {
+                "epochs": 2,
+                "batch_size": 4,
+                "eval_batch_size": 4,
+                "grad_accum_steps": 1,
+                "precision": "fp32",
+            },
+        },
+    )
+    res = run_experiment(
+        cfg,
+        dataset_root=slim_dir,
+        output_root=out,
+        tokenizer=_DummyTok(),
+        backbone=TextBackbone(_DummyEnc(16), 16),
+    )
+    assert "__v2-0__" in res["run_id"]
+    metrics = json.loads(Path(res["metrics_path"]).read_text(encoding="utf-8"))
+    assert metrics["dataset_version"] == "2.0"
+    found = find_completed_run(cfg, out, "2.0")
+    assert found is not None and found["run_id"] == res["run_id"]
+    # Checkpoint trained on slim_v2 must evaluate cleanly on raw_dir (same split SHA-256).
+    ev = evaluate_frozen(
+        res["best_checkpoint"],
+        dataset_root=raw_dir,
+        output_dir=out / "te_v2",
+        allow_pseudo_test=True,
+        tokenizer=_DummyTok(),
+        backbone=TextBackbone(_DummyEnc(16), 16),
+    )
+    assert ev["dataset_version"] == "2.0" and ev["n"] == 2
+
+    # Inject a cross-split leakage group and confirm verification rejects it.
+    bad_val = (raw_dir / "validation.csv").read_text(encoding="utf-8").replace("lg_6", "lg_0")
+    (raw_dir / "validation.csv").write_text(bad_val, encoding="utf-8")
+    with pytest.raises(ValueError, match="Leakage group"):
+        TextClickbaitDataset(raw_dir, "train")
