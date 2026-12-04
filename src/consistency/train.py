@@ -44,6 +44,36 @@ DATASET_VERSION = "1.0"
 NO_MANIFEST = "unavailable-text-only"
 
 
+def imbalance_settings(config):
+    """Optional imbalance handling, all off by default (= original behaviour)."""
+    t = config["training"]
+    return {
+        "loss": t.get("loss", "ce"),
+        "focal_gamma": float(t.get("focal_gamma", 2.0)),
+        "oversample_power": float(t.get("oversample_power", 0.0)),
+    }
+
+
+def weighted_loss(logits, y, weight, loss_name, gamma):
+    """Class-weighted cross-entropy, or focal loss with the same weighted-mean normalisation."""
+    if loss_name == "ce":
+        return F.cross_entropy(logits, y, weight=weight)
+    logp = F.log_softmax(logits, dim=-1).gather(1, y[:, None]).squeeze(1)
+    pt = logp.exp()
+    w = weight[y]
+    return -(w * (1.0 - pt) ** gamma * logp).sum() / w.sum()
+
+
+def epoch_order(y, power, generator):
+    """Sample indices for one epoch. power=0: plain shuffle. power>0: draw with replacement,
+    P(i) ~ 1/count(class_i)**power (power=1 -> classes balanced), same epoch length."""
+    if power <= 0:
+        return torch.randperm(len(y), generator=generator)
+    counts = torch.bincount(y).float()
+    p = (1.0 / counts[y]) ** power
+    return torch.multinomial(p / p.sum(), len(y), replacement=True, generator=generator)
+
+
 def load_tc_config(path):
     """Own config reader: runtime.load_config only accepts run_mode 'smoke' (shared smoke runner)."""
     config = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
@@ -228,9 +258,29 @@ def print_summary(split, metrics, diag):
         print(f"  PR-AUC {name}: {ap} (random ~ {v['prevalence']:.3f}, n+={v['n_positive']})")
 
 
-def run_training(config_path, features_dir, output_root=ROOT):
+def apply_overrides(config, args):
+    t, m = config["training"], config["model"]
+    if args.loss:
+        t["loss"] = args.loss
+    if args.gamma is not None:
+        t["focal_gamma"] = args.gamma
+    if args.oversample is not None:
+        t["oversample_power"] = args.oversample
+    if args.hidden_dim:
+        m["hidden_dim"] = args.hidden_dim
+    if args.dropout is not None:
+        m["dropout"] = args.dropout
+    if args.tag:
+        m["name"] = f"{m['name']}-{args.tag}"
+    return config
+
+
+def run_training(config_path, features_dir, output_root=ROOT, args=None):
     output_root = Path(output_root)
     config = load_tc_config(config_path)
+    if args is not None:
+        config = apply_overrides(config, args)
+    imb = imbalance_settings(config)
     seed_everything(config["seed"])
     data, meta = load_features(features_dir)
     check_meta(config, meta)
@@ -241,7 +291,9 @@ def run_training(config_path, features_dir, output_root=ROOT):
     keep = tr["y"] >= 0
     Xtr = torch.from_numpy(tr["X"][keep])
     ytr = torch.from_numpy(tr["y"][keep]).long()
-    weights = torch.from_numpy(class_weights(tr["y"], tc["class_weight_alpha"]))
+    weights = torch.from_numpy(class_weights(tr["y"], tc["class_weight_alpha"])).float()
+    if imb["oversample_power"] > 0:
+        weights = torch.ones(3)  # resampling already rebalances; avoid double compensation
 
     model = build_model(config, Xtr.shape[1])
     model.mu.copy_(Xtr.mean(0))
@@ -260,6 +312,7 @@ def run_training(config_path, features_dir, output_root=ROOT):
             "diagnostic_subset": bool(meta.get("subset_limit")),
             "encoder_revision_resolved": meta.get("encoder_revision_resolved"),
             "features_settings_key": meta.get("settings_key"),
+            "imbalance": imb,
         }
     )
     write_json(run_path / "run.json", metadata)
@@ -274,12 +327,12 @@ def run_training(config_path, features_dir, output_root=ROOT):
     epoch = 0
     for epoch in range(1, tc["epochs"] + 1):
         model.train()
-        perm = torch.randperm(len(Xtr), generator=gen)
+        perm = epoch_order(ytr, imb["oversample_power"], gen)
         total = 0.0
         for i in range(0, len(perm), tc["batch_size"]):
             idx = perm[i : i + tc["batch_size"]]
             logits = model(Xtr[idx])["consistency"][:, 0, :]
-            loss = F.cross_entropy(logits, ytr[idx], weight=weights)
+            loss = weighted_loss(logits, ytr[idx], weights, imb["loss"], imb["focal_gamma"])
             if not torch.isfinite(loss):
                 raise ValueError("Nonfinite loss")
             optimizer.zero_grad(set_to_none=True)
@@ -352,7 +405,8 @@ def run_training(config_path, features_dir, output_root=ROOT):
 
 def run_eval_test(config_path, features_dir, run_id, output_root=ROOT):
     output_root = Path(output_root)
-    config = load_tc_config(config_path)
+    saved = output_root / "experiments" / run_id / "config.yaml"
+    config = load_tc_config(saved if saved.exists() else config_path)
     data, meta = load_features(features_dir)
     check_meta(config, meta)
     hashes = hashes_of(meta)
@@ -379,13 +433,19 @@ def main():
     p.add_argument("--features-dir", required=True)
     p.add_argument("--eval-test", metavar="RUN_ID")
     p.add_argument("--allow-pseudo-test", action="store_true")
+    p.add_argument("--loss", choices=["ce", "focal"], help="default: from config (ce)")
+    p.add_argument("--gamma", type=float, help="focal loss gamma (default 2.0)")
+    p.add_argument("--oversample", type=float, help="0 = off, 0.5 = partial, 1 = balanced")
+    p.add_argument("--hidden-dim", type=int)
+    p.add_argument("--dropout", type=float)
+    p.add_argument("--tag", help="suffix for the model name in run_id, e.g. focal")
     a = p.parse_args()
     if a.eval_test:
         if not a.allow_pseudo_test:
             raise SystemExit("Test labels are pseudo. Add --allow-pseudo-test to confirm.")
         run_eval_test(a.config, a.features_dir, a.eval_test)
     else:
-        run_training(a.config, a.features_dir)
+        run_training(a.config, a.features_dir, args=a)
 
 
 if __name__ == "__main__":
