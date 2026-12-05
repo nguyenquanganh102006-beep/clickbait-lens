@@ -8,7 +8,7 @@ Protocol per experiment:
      the grid point with the best OOF macro AUPRC is kept (threshold-free selection).
   2. Thresholds (fixed / global / per-label) are fit on the OOF probabilities of that point.
   3. Refit on all of train, predict VALIDATION once, score with the OOF thresholds.
-The test split is never read. Artifacts follow docs/RESEARCH_CONTRACTS.md.
+The test split is never read here (scripts/type_nv1_test.py scores it once). Artifacts follow docs/RESEARCH_CONTRACTS.md.
 """
 
 import argparse
@@ -77,8 +77,10 @@ def check_snapshot(root):
 class Split:
     """Rows, labels and feature views of one split (aligned with the feature cache)."""
 
-    def __init__(self, root, split, cache, groups_by_id):
-        rows = ClickbaitDataset(root, split, verify_checksums=False).rows
+    def __init__(self, root, split, cache, groups_by_id, allow_pseudo_test=False):
+        rows = ClickbaitDataset(
+            root, split, verify_checksums=False, allow_pseudo_test=allow_pseudo_test
+        ).rows
         schema = json.loads((Path(root) / "label_schema.json").read_text(encoding="utf-8"))
         self.ids = [r["article_id"] for r in rows]
         self.Y = np.array([[int(r[c]) for c in schema["type_columns"]] for r in rows], float)

@@ -118,3 +118,67 @@ def test_cohen_kappa_and_confident_learning():
     # row 2: labeled 1 but confidently negative; row 6: labeled 0 but above t1
     assert suspect[:, 0].tolist() == [False, False, True, False, False, False, True, False]
     assert margin[6, 0] > 0 and margin[2, 0] > 0 and 0 < th[0]["t1"] < 1
+
+
+def test_test_report_tables_render():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import type_nv1_test as T
+
+    from src.common.contracts import TYPES
+
+    m = {
+        "val_macro_f1": 0.5,
+        "macro_f1": 0.49,
+        "ci95": [0.48, 0.5],
+        "micro_f1": 0.5,
+        "hamming": 0.09,
+        "exact_match": 0.7,
+        "macro_auprc": 0.46,
+    }
+    lab = {
+        "threshold": 0.7,
+        "support": 10,
+        "precision": 0.5,
+        "recall": 0.6,
+        "f1": 0.55,
+        "val_f1": 0.5,
+        "accuracy": 0.9,
+        "auprc": 0.5,
+    }
+    nv2 = {
+        "label": "x",
+        "macro_f1": 0.52,
+        "micro_f1": 0.55,
+        "hamming": 0.08,
+        "exact_match": 0.7,
+        "macro_ap": 0.52,
+        "ap": dict.fromkeys(TYPES, 0.5),
+    }
+    c = {
+        "n_test": 7893,
+        "models": {k: m for k in T.NAMES},
+        "best_per_label": dict.fromkeys(TYPES, lab),
+        "logic": {
+            "derived_detection_f1": 0.7,
+            "types_on_gold_nonclickbait_rate": 0.131,
+            "no_type_on_gold_clickbait_rate": 0.267,
+        },
+        "paired": [
+            {
+                "a": a,
+                "b": b,
+                "mean_diff": -0.0001,
+                "ci95": [-0.01, 0.01],
+                "p_not_better": 0.0,
+                "val_diff": 0.01,
+            }
+            for a, b in T.PAIRS
+        ],
+        "nv2": {"t2_2_phobert": nv2},
+    }
+    md = T.tables(c)
+    assert "7.893 bài test" in md and "< 0,001" in md and "13,1%" in md
+    assert "−0,000" not in md and md.count("| Stacking (T1.5) |") == 1
