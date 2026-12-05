@@ -1,0 +1,31 @@
+format_version: '1.0'
+run_mode: research
+task: type_classification
+seed: 20261124
+data:
+  dataset_version: '2.0'
+  inputs: title + content head (2000 chars) + lead; image not used
+cv:
+  folds: 5
+  group_column: leakage_group_id
+  selection_metric: oof_macro_auprc
+threshold:
+  modes:
+  - fixed
+  - global
+  - per_label
+  export: per_label
+  fit_on: train_oof
+experiment_key: t1_3_hand_catboost
+experiment:
+  id: T1.3
+  blocks:
+  - hand
+  classifier: ovr_catboost
+  grid:
+    depth:
+    - 4
+    - 6
+    iterations:
+    - 600
+run_id: type_classification__t1-3-hand-catboost__v2-0__s20261124__20261202T170530Z__5bc573d7
