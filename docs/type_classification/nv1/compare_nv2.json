@@ -1,0 +1,348 @@
+{
+ "nv2_ref": "origin/feat/Type_Classification/Ngoc_Nam",
+ "nv2_commit": "27b9124",
+ "same_data": {
+  "data_v2_csv_sha256": "7c29b4fef4fa04e956678001202c931093b74fda4b0af5c9bb892ea391471b51",
+  "rows": {
+   "train": 36834,
+   "validation": 7893,
+   "test": 7893,
+   "all": 52620
+  },
+  "validation_support": {
+   "curiosity_gap": 1057,
+   "exaggeration": 828,
+   "emotional_bait": 622,
+   "question_based": 397,
+   "misleading_presentation": 274
+  }
+ },
+ "nv1": {
+  "t1_5_stacking": {
+   "label": "T1.5 Stacking (tốt nhất NV1)",
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.4572447613857557,
+   "val_ap": {
+    "curiosity_gap": 0.5633717695038268,
+    "exaggeration": 0.48784160706405233,
+    "emotional_bait": 0.5378331963864859,
+    "question_based": 0.582212215066077,
+    "misleading_presentation": 0.1149650189083363
+   },
+   "val_macro_f1_at_05": 0.4359547006995337,
+   "val_tuned_macro_f1": 0.4990791237823572,
+   "val_tuned_macro_f1_ci95": [
+    0.48461453450333325,
+    0.5130375703130997
+   ],
+   "val_tuned_micro_f1": 0.5191825972313777,
+   "val_tuned_hamming": 0.0924109970860256
+  },
+  "t1_4_semantic_hand_catboost": {
+   "label": "T1.4 e5 + thủ công, CatBoost",
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.439361901688312,
+   "val_ap": {
+    "curiosity_gap": 0.5381093856905206,
+    "exaggeration": 0.4699803387540897,
+    "emotional_bait": 0.5293529256508468,
+    "question_based": 0.5669722181901915,
+    "misleading_presentation": 0.09239464015591159
+   },
+   "val_macro_f1_at_05": 0.46353453259373456,
+   "val_tuned_macro_f1": 0.4762420499420488,
+   "val_tuned_macro_f1_ci95": [
+    0.4621821592665759,
+    0.4896233449383076
+   ],
+   "val_tuned_micro_f1": 0.49282184043304306,
+   "val_tuned_hamming": 0.10921069301913088
+  },
+  "t1_1_tfidf_title_content_br": {
+   "label": "T1.1 TF-IDF + BR",
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.4365916302073459,
+   "val_ap": {
+    "curiosity_gap": 0.5460589537373723,
+    "exaggeration": 0.4537326282328489,
+    "emotional_bait": 0.5054141730578458,
+    "question_based": 0.5792202073673636,
+    "misleading_presentation": 0.09853218864129903
+   },
+   "val_macro_f1_at_05": 0.47356800031381036,
+   "val_tuned_macro_f1": 0.4794261826946279,
+   "val_tuned_macro_f1_ci95": [
+    0.46429230430094753,
+    0.4946992134526755
+   ],
+   "val_tuned_micro_f1": 0.508,
+   "val_tuned_hamming": 0.09350057012542759
+  },
+  "t1_3_hand_catboost": {
+   "label": "T1.3 33 đặc trưng, CatBoost",
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.378040367155429,
+   "val_ap": {
+    "curiosity_gap": 0.4649504715882644,
+    "exaggeration": 0.38425548916611924,
+    "emotional_bait": 0.40429535930412935,
+    "question_based": 0.5693980672173614,
+    "misleading_presentation": 0.06730244850127028
+   },
+   "val_macro_f1_at_05": 0.41180023906015933,
+   "val_tuned_macro_f1": 0.4381134146822923,
+   "val_tuned_macro_f1_ci95": [
+    0.4247739667665063,
+    0.45103081174553594
+   ],
+   "val_tuned_micro_f1": 0.43869019972131906,
+   "val_tuned_hamming": 0.12248828075509946
+  }
+ },
+ "nv2": {
+  "t2_1_phobert_title": {
+   "label": "T2.1 PhoBERT đóng băng, chỉ tiêu đề",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.4815736989804472,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.6149197037521793,
+    "exaggeration": 0.5172372214975333,
+    "emotional_bait": 0.5630011261946156,
+    "question_based": 0.6097537251545142,
+    "misleading_presentation": 0.10295671830339394
+   },
+   "val_macro_f1_at_05": 0.3615471921825014,
+   "test_tuned_macro_f1": 0.5170941536575688,
+   "test_tuned_micro_f1": 0.5407245982021247,
+   "test_tuned_hamming": 0.0854427974154314,
+   "train_seconds": 5.0,
+   "peak_gpu_gb": NaN
+  },
+  "t2_1_phobert": {
+   "label": "T2.1 PhoBERT đóng băng, tiêu đề + nội dung",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.36286540183705535,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.509545456387696,
+    "exaggeration": 0.44453454305585477,
+    "emotional_bait": 0.48720662688785304,
+    "question_based": 0.2681860257569177,
+    "misleading_presentation": 0.10485435709695527
+   },
+   "val_macro_f1_at_05": 0.17805893334568357,
+   "test_tuned_macro_f1": 0.3984637694822467,
+   "test_tuned_micro_f1": 0.4423772609819121,
+   "test_tuned_hamming": 0.1093627264664893,
+   "train_seconds": 8.0,
+   "peak_gpu_gb": NaN
+  },
+  "t2_2_phobert": {
+   "label": "T2.2 PhoBERT fine-tune + BCE (3 seed)",
+   "n_seeds": 3,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.5103924818666218,
+   "val_macro_ap_std": 0.0021855896540248524,
+   "val_ap": {
+    "curiosity_gap": 0.647673655605073,
+    "exaggeration": 0.5393479439521008,
+    "emotional_bait": 0.5811825356917272,
+    "question_based": 0.661855995385147,
+    "misleading_presentation": 0.1219022786990608
+   },
+   "val_macro_f1_at_05": 0.44790636254932453,
+   "test_tuned_macro_f1": 0.5273456856502928,
+   "test_tuned_micro_f1": 0.5463490176534799,
+   "test_tuned_hamming": 0.08540056590227628,
+   "train_seconds": 2026.3333333333333,
+   "peak_gpu_gb": 3.83
+  },
+  "t2_2_xlmr": {
+   "label": "T2.2 XLM-R fine-tune + BCE",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.49177798739392226,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.6294081354093961,
+    "exaggeration": 0.5157805135793804,
+    "emotional_bait": 0.5537630382030366,
+    "question_based": 0.6459158209049589,
+    "misleading_presentation": 0.11402242887283878
+   },
+   "val_macro_f1_at_05": 0.4312326038713074,
+   "test_tuned_macro_f1": 0.5137138444972927,
+   "test_tuned_micro_f1": 0.5329914991229254,
+   "test_tuned_hamming": 0.08769796021791461,
+   "train_seconds": 2354.0,
+   "peak_gpu_gb": 5.96
+  },
+  "t2_3_weighted_bce": {
+   "label": "T2.3 PhoBERT + Weighted BCE",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.5073874175514564,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.650744774423553,
+    "exaggeration": 0.5370989477379509,
+    "emotional_bait": 0.5721918434545594,
+    "question_based": 0.6549369824244142,
+    "misleading_presentation": 0.12196453971680468
+   },
+   "val_macro_f1_at_05": 0.4976674818264974,
+   "test_tuned_macro_f1": 0.52735132993036,
+   "test_tuned_micro_f1": 0.5384816753926701,
+   "test_tuned_hamming": 0.08934498923096415,
+   "train_seconds": 2029.0,
+   "peak_gpu_gb": 3.83
+  },
+  "t2_4_focal": {
+   "label": "T2.4 PhoBERT + Focal",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.5156385206961376,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.6591872400850501,
+    "exaggeration": 0.5416333465300939,
+    "emotional_bait": 0.5907621225018254,
+    "question_based": 0.661909683030314,
+    "misleading_presentation": 0.12470021133340436
+   },
+   "val_macro_f1_at_05": 0.45231005438521193,
+   "test_tuned_macro_f1": 0.5298484645398343,
+   "test_tuned_micro_f1": 0.5589907112158602,
+   "test_tuned_hamming": 0.08060306600785506,
+   "train_seconds": 2028.0,
+   "peak_gpu_gb": 3.83
+  },
+  "t2_4_asl": {
+   "label": "T2.4 PhoBERT + ASL",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.5137847471614038,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.6533502982275555,
+    "exaggeration": 0.5456898316473908,
+    "emotional_bait": 0.590078105065258,
+    "question_based": 0.6531649260729459,
+    "misleading_presentation": 0.12664057479386837
+   },
+   "val_macro_f1_at_05": 0.4866794414959883,
+   "test_tuned_macro_f1": 0.5284636001714064,
+   "test_tuned_micro_f1": 0.5520052596975674,
+   "test_tuned_hamming": 0.08632965919168883,
+   "train_seconds": 2026.0,
+   "peak_gpu_gb": 3.83
+  },
+  "t2_6_title": {
+   "label": "T2.6 PhoBERT fine-tune, chỉ tiêu đề",
+   "n_seeds": 1,
+   "val_n": 7893,
+   "val_support": {
+    "curiosity_gap": 1057,
+    "exaggeration": 828,
+    "emotional_bait": 622,
+    "question_based": 397,
+    "misleading_presentation": 274
+   },
+   "val_macro_ap": 0.49118147747065677,
+   "val_macro_ap_std": 0.0,
+   "val_ap": {
+    "curiosity_gap": 0.6324364552660848,
+    "exaggeration": 0.5092065527924817,
+    "emotional_bait": 0.5713936928248875,
+    "question_based": 0.6321386593885715,
+    "misleading_presentation": 0.11073202708125852
+   },
+   "val_macro_f1_at_05": 0.4481942144161993,
+   "test_tuned_macro_f1": 0.5225233779312399,
+   "test_tuned_micro_f1": 0.5421284550674322,
+   "test_tuned_hamming": 0.08688711516533637,
+   "train_seconds": 606.0,
+   "peak_gpu_gb": 2.63
+  }
+ }
+}

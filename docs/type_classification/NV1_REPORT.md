@@ -6,6 +6,108 @@ Dữ liệu: **dataset v2.0** (52.620 bài, nhãn GĐ3 mới, split GĐ5 của n
 gán**; mọi số liệu là trên **validation (7.893 bài)**. **Test (7.893 bài) không được đọc**: dành cho gold.
 Kết quả trên dữ liệu v1 được lưu nguyên tại [`nv1/v1/`](nv1/v1/NV1_REPORT_v1.md).
 
+**Cách đọc:** người mới đọc Phần A (bức tranh chung) rồi mục 0 (tóm tắt). Người cần chi tiết kỹ thuật đọc mục 3–10.
+Người muốn chạy lại hoặc sửa code đọc mục 15–16.
+
+---
+
+## A. Bức tranh chung: dự án, luồng việc của nhóm và phần việc của tôi
+
+### A.1 Dự án làm gì
+
+Đề tài *Phát hiện và phân tích clickbait trong tin tức trực tuyến bằng Machine Learning và NLP*. Hệ thống đọc
+**tiêu đề + nội dung (+ ảnh)** của một bài báo tiếng Việt và trả lời ba câu hỏi:
+
+| Bài toán | Câu hỏi | Kiểu đầu ra | Nhánh |
+|---|---|---|---|
+| Clickbait Detection | Bài có phải clickbait không? | 1 nhãn có/không + điểm | Nhánh 1 |
+| **Clickbait Type Classification** | Bài dùng **chiến thuật** câu khách nào? | **0 đến 5 nhãn cùng lúc** (đa nhãn) | **Nhánh 2 (của tôi)** |
+| Title–Content(–Image) Consistency | Tiêu đề có khớp nội dung, ảnh không? | Khớp / không khớp / thiếu bằng chứng | Nhánh 3 |
+
+Năm chiến thuật (theo `quy tắc gán nhãn.docx` của nhóm): **Curiosity Gap** (cố ý giấu thông tin), **Exaggeration**
+(phóng đại), **Emotional Bait** (kích thích cảm xúc), **Question-based** (câu hỏi làm mồi), **Misleading
+Presentation** (trình bày dẫn đến kỳ vọng sai). Một tiêu đề có thể dùng nhiều chiến thuật cùng lúc, nên đây là
+bài toán **đa nhãn**, không phải chọn 1 trong 5.
+
+### A.2 Luồng công việc của cả nhóm (8 giai đoạn theo PLAN)
+
+```mermaid
+flowchart LR
+  G1[GĐ1<br/>Phân tích,<br/>thiết kế] --> G2[GĐ2<br/>Thu thập<br/>bài + ảnh]
+  G2 --> G3[GĐ3<br/>Làm sạch,<br/>gán nhãn AI]
+  G3 --> G4[GĐ4<br/>EDA]
+  G4 --> G5[GĐ5<br/>Xây mô hình<br/>3 nhánh × 3 NV]
+  G5 --> G6[GĐ6<br/>Đánh giá,<br/>phân tích]
+  G6 --> G7[GĐ7<br/>Demo]
+  G7 --> G8[GĐ8<br/>Tích hợp,<br/>báo cáo]
+  style G5 fill:#cde2fb,stroke:#104281,stroke-width:2px
+  style G6 fill:#cde2fb,stroke:#104281,stroke-width:2px
+```
+
+Hai ô tô màu xanh (GĐ5, GĐ6) là phạm vi của báo cáo này. GĐ5 có 9 người, chia 3 nhánh; mỗi nhánh 3 nhiệm vụ (NV):
+
+| Nhánh 2 – Type | Người | Hướng | Câu hỏi chính |
+|---|---|---|---|
+| **NV1** | **Nguyễn Minh Tuấn** | **ML cổ điển đa nhãn + đặc trưng tiếng Việt** | Đặc trưng ngôn ngữ nào nhận ra từng chiến thuật? Mốc baseline là bao nhiêu? |
+| NV2 | Trần Ngọc Nam | Transformer (PhoBERT, XLM-R), hàm loss, ngưỡng | Mô hình ngôn ngữ lớn hơn có tốt hơn không? |
+| NV3 | Nguyễn Quang Anh | Quan hệ nhãn, đa phương thức (ảnh), học chung Detection–Type | Ảnh và quan hệ nhãn có giúp không? |
+
+Ngoài GĐ5–6, tôi tham gia GĐ2 (thu thập ảnh đại diện, chú thích và metadata ảnh); phần đó không thuộc báo cáo này.
+
+### A.3 NV1 nhận vào gì, làm gì, giao ra gì
+
+```mermaid
+flowchart LR
+  subgraph IN[Nhận vào]
+    I1[data_v2.csv – GĐ3<br/>55.562 bài, 5 nhãn Type]
+    I2[split train/val/test – GĐ5<br/>của nhóm trưởng]
+    I3[Quy tắc gán nhãn<br/>định nghĩa 5 chiến thuật]
+    I4[EDA v2 – GĐ4<br/>tỉ lệ nhãn, đề xuất metric]
+    I5[Plan train<br/>T1.1–T1.5, chỉ số bắt buộc]
+  end
+  subgraph DO[NV1 làm]
+    D1[Dựng dataset_v2.0<br/>có kiểm tra]
+    D2[33 đặc trưng tiếng Việt<br/>+ TF-IDF + embedding]
+    D3[14 mô hình T1.0–T1.5<br/>giao thức OOF]
+    D4[GĐ6: P/R/F1, chéo miền,<br/>lỗi, SHAP, so với NV2]
+  end
+  subgraph OUT[Giao ra]
+    O1[Mốc baseline có kiểm định<br/>cho NV2, NV3]
+    O2[Báo cáo, bảng, 16 hình]
+    O3[Hàng đợi rà soát nhãn<br/>17.590 cặp cho nhóm]
+    O4[Code + 24 test, CI xanh]
+  end
+  I1 --> D1
+  I2 --> D1
+  I3 --> D2
+  I4 --> D3
+  I5 --> D3
+  D1 --> D2 --> D3 --> D4
+  D4 --> O1
+  D4 --> O2
+  D3 --> O3
+  D3 --> O4
+```
+
+**Danh sách việc phải làm và nơi đã làm** (yêu cầu lấy từ `PLAN.docx`, `Plan train.docx` mục 2.2 và 2.5,
+`Phân tích + Thiết kế bài toán.docx` mục 4.3):
+
+| # | Việc phải làm | Nguồn yêu cầu | Trạng thái | Ở đâu |
+|---|---|---|---|---|
+| 1 | T1.1 TF-IDF + Binary Relevance | Plan train | Xong | Mục 4, 5 |
+| 2 | T1.2 Classifier Chains, Label Powerset, One-vs-Rest SVM | Plan train | Xong | Mục 4, 5 |
+| 3 | T1.3 Đặc trưng thủ công + ML (có One-vs-Rest CatBoost) | Plan train | Xong | Mục 3.2, 4 |
+| 4 | T1.4 Đặc trưng ngữ nghĩa + ML | Plan train | Xong | Mục 4 |
+| 5 | T1.5 Kết hợp đặc trưng | Plan train | Xong, thêm stacking | Mục 4, 6 |
+| 6 | Đặc trưng riêng cho từng chiến thuật | Plan train | Xong | Mục 3.2 |
+| 7 | Báo Macro-F1, Micro-F1, F1 từng nhãn, Hamming loss, vi phạm Detection–Type | Plan train 2.5 | Xong | Mục 5, 8.1, 8.3d |
+| 8 | Trả lời câu hỏi nghiên cứu của nhánh (phần NV1) | Plan train 2.1 | Xong | Mục 7 |
+| 9 | GĐ6: so sánh các mô hình | PLAN GĐ6 | Xong, kể cả so với NV2 | Mục 5, 8.5 |
+| 10 | GĐ6: Accuracy, Precision, Recall, F1 | PLAN GĐ6 | Xong | Mục 8.1 |
+| 11 | GĐ6: đánh giá chéo nguồn báo / chuyên mục | PLAN GĐ6 | Xong | Mục 8.2 |
+| 12 | GĐ6: phân tích ca dự đoán sai, nhầm lẫn giữa các Type | PLAN GĐ6, Thiết kế 4.3 | Xong | Mục 8.3 |
+| 13 | GĐ6: explainability (Feature Importance / SHAP) | PLAN GĐ6 | Xong | Mục 8.4 |
+
 ---
 
 ## 0. Tóm tắt một trang
@@ -21,6 +123,7 @@ Kết quả trên dữ liệu v1 được lưu nguyên tại [`nv1/v1/`](nv1/v1/
 | Lỗi đến từ đâu? | 80% dương tính giả nằm ở pipeline gán nhanh (chỉ chiếm 40% bài) (tỉ lệ nhãn cao gấp 6 lần pipeline đồng thuận); nhiều lỗi "tự tin nhất" thực chất là **nhãn sai/thiếu** | Mục 8.3, 9 |
 | Trần hiệu năng? | Hai lượt gán AI trên cùng bài chỉ đồng ý κ = 0,43–0,66 → nhãn là giới hạn chính, không phải mô hình | Mục 9 |
 | Thêm dữ liệu có giúp? | Có nhưng giảm dần: AUPRC 0,361 (10%) → 0,437 (100%); từ 75% → 100% chỉ +0,007; Misleading đứng ở ~0,10 | Mục 10 |
+| So với Transformer (NV2)? | Cùng dữ liệu, cùng 7.893 bài validation: PhoBERT fine-tune hơn stacking **+0,053 Macro AP** (0,510 so với 0,457), hơn ở 4 nhãn; **Misleading gần như bằng nhau** (0,122 so với 0,115). Đổi lại NV1 chạy trên CPU, giải thích được | Mục 8.5 |
 
 **Đóng góp chính của cá nhân** (chi tiết mục 12): toàn bộ pipeline NV1 (đặc trưng tiếng Việt, 14 cấu hình mô hình,
 giao thức đánh giá OOF, kiểm định), toàn bộ GĐ6 cho NV1 (P/R/F1, cross-domain theo nguồn và chuyên mục, phân tích
@@ -59,6 +162,12 @@ Mỗi bài có 5 nhãn nhị phân độc lập (thứ tự theo contract): `cur
 - **Snapshot** `dataset_v2.0` dựng bằng [`scripts/type_nv1_dataset_v2.py`](../../scripts/type_nv1_dataset_v2.py):
   `data_v2.csv` (GĐ3) + file split của nhóm trưởng (GĐ5) **chép nguyên byte**. Kiểm tra tự động: 0 nhãn thiếu,
   0 vi phạm Detection–Type, 0 nhóm leakage vượt split; manifest ghi SHA-256 mọi file.
+- **Vì sao 52.620 chứ không phải 55.562 bài:** `data_v2.csv` có 55.562 bài, nhưng EDA GĐ4 chỉ cho **52.620 bài đạt
+  bộ lọc `merge_ready`** (94,71%) vào ba split. 2.942 bài bị loại vì còn trường nhãn bị che, trạng thái gán nhãn chưa
+  xong, hoặc chưa nối được metadata và ảnh. NV1 dùng đúng 52.620 bài trong split của nhóm, nên số liệu khớp EDA GĐ4.
+- **Nhãn Unknown:** quy tắc gán nhãn cho phép mỗi Type nhận `1 / 0 / Unknown` (null). Trong 2.942 bài bị loại có
+  797 bài mang ít nhất một nhãn Unknown; **trong 52.620 bài được dùng không có bài nào**. Script dựng dữ liệu dừng
+  với lỗi nếu gặp nhãn khác `0/1`, nên NV1 không phải đoán hay điền giá trị cho nhãn Unknown.
 - Train **36.834** / validation **7.893** / test 7.893 (không đọc). 22 nguồn báo.
 - Tỉ lệ dương (train): Curiosity 13,4% · Exaggeration 10,5% · Emotional 7,9% · Question 5,0% · Misleading 3,5%;
   bằng nhau giữa các split (split phân tầng tốt).
@@ -101,6 +210,18 @@ flowchart LR
 
 **Vì sao đáng tin:** validation không tham gia bất kỳ lựa chọn nào. Kiểm chứng: OOF Macro-F1 trên train và Macro-F1
 validation chênh **≤ 0,012** ở mọi mô hình (Bảng 1, cột cuối) → không quá khớp khi chọn mô hình/ngưỡng.
+
+**Khác với đề xuất của EDA GĐ4, và lý do.** EDA GĐ4 đề xuất *chọn ngưỡng trên validation*. NV1 cố ý chọn ngưỡng trên
+**OOF của train** thay vì validation:
+
+| Cách | Ngưỡng học trên | Điểm báo cáo chấm trên | Hệ quả |
+|---|---|---|---|
+| Đề xuất EDA (NV2 cũng làm vậy) | validation | test | Phải mở test để có điểm không lạc quan; test chỉ có nhãn AI |
+| **NV1** | OOF 5-fold của train | validation | Validation vẫn "sạch"; **test giữ nguyên** cho gold sau này |
+
+Nếu vừa chọn ngưỡng vừa báo điểm trên cùng validation, điểm sẽ lạc quan vì ngưỡng đã "nhìn" chính các bài được chấm.
+Cách của NV1 tránh được điều đó mà không cần đụng test. Cái giá: OOF đến từ mô hình học trên 4/5 train, hơi khác mô
+hình cuối; chênh OOF–validation ≤ 0,012 cho thấy cái giá này nhỏ.
 
 ### 3.2 Đặc trưng tiếng Việt (giải thích được)
 
@@ -380,6 +501,57 @@ góp +3,06 log-odds, chiếm phần lớn quyết định.
 
 ![SHAP](nv1/figures/14_shap.png)
 
+### 8.5 So sánh với NV2: ML cổ điển hay Transformer?
+
+Câu hỏi của đề tài: *mô hình NLP phức tạp có thật sự hơn baseline truyền thống không?* NV2 (Trần Ngọc Nam) làm
+Transformer cho cùng bài toán. Script [`scripts/type_nv1_compare_nv2.py`](../../scripts/type_nv1_compare_nv2.py)
+đọc kết quả NV2 **trực tiếp từ nhánh Git của NV2** (`feat/Type_Classification/Ngoc_Nam`, commit `27b9124`, ngày
+04/12/2026, bản mới nhất khi viết báo cáo), rồi kiểm tra tự động trước khi so:
+
+- cùng file nhãn: SHA-256 của `data_v2.csv` hai bên trùng nhau (`7c29b4fe…`);
+- cùng split: 36.834 / 7.893 / 7.893 bài;
+- cùng 7.893 bài validation: số bài dương từng nhãn khớp (1.057 / 828 / 622 / 397 / 274);
+- cùng định nghĩa AP (diện tích dưới đường Precision–Recall dạng bậc thang, như sklearn).
+
+**So sánh công bằng nhất: Macro AP trên cùng validation** (không phụ thuộc ngưỡng). Bảng đầy đủ 12 mô hình:
+[`nv1/compare_nv2.md`](nv1/compare_nv2.md).
+
+| Mô hình | Nhóm | Macro AP | Curiosity | Exaggeration | Emotional | Question | Misleading |
+|---|---|---:|---:|---:|---:|---:|---:|
+| T2.4 PhoBERT + Focal loss | NV2 | **0,516** | 0,659 | 0,542 | 0,591 | 0,662 | 0,125 |
+| T2.2 PhoBERT fine-tune (TB 3 seed) | NV2 | 0,510 ± 0,002 | 0,648 | 0,539 | 0,581 | 0,662 | 0,122 |
+| T2.1 PhoBERT đóng băng, chỉ tiêu đề | NV2 | 0,482 | 0,615 | 0,517 | 0,563 | 0,610 | 0,103 |
+| **T1.5 Stacking** | **NV1** | **0,457** | 0,563 | 0,488 | 0,538 | 0,582 | 0,115 |
+| T1.1 TF-IDF + BR | NV1 | 0,437 | 0,546 | 0,454 | 0,505 | 0,579 | 0,099 |
+| T2.1 PhoBERT đóng băng, tiêu đề + nội dung | NV2 | 0,363 | 0,510 | 0,445 | 0,487 | 0,268 | 0,105 |
+
+**Macro-F1 sau khi chọn ngưỡng** (không ghép cặp được, chỉ để tham khảo):
+
+| Mô hình | Ngưỡng chọn trên | Chấm trên | Macro-F1 | Micro-F1 | Hamming |
+|---|---|---|---:|---:|---:|
+| NV1 Stacking | OOF của train | validation | 0,499 | 0,519 | 0,092 |
+| NV2 PhoBERT fine-tune (TB 3 seed) | validation | test | 0,527 | 0,546 | 0,085 |
+
+Hai dòng chấm trên **hai tập khác nhau** (cùng cách chia, cùng phân phối), nên chênh ~0,03 chỉ là ước lượng. Không
+chạy được bootstrap ghép cặp vì NV2 không commit xác suất từng bài.
+
+![NV1 và NV2](nv1/figures/16_nv1_vs_nv2.png)
+
+Nhận xét:
+1. **Transformer fine-tune tốt hơn rõ**: +0,053 Macro AP so với stacking, hơn ở Curiosity (+0,084), Question
+   (+0,080), Exaggeration (+0,052), Emotional (+0,043). Đọc hiểu ngữ cảnh câu giúp nhận ra chiến thuật tốt hơn đếm
+   từ và dấu câu.
+2. **Misleading gần như không khác** (0,122 so với 0,115, chênh +0,007), dù Transformer đọc cả tiêu đề lẫn 256 token
+   nội dung. Kết quả độc lập này **khớp kết luận mục 9–10 của NV1**: Misleading bị giới hạn bởi **nhãn** (Confident
+   Learning nghi 19% nhãn, learning curve đứng yên), không phải bởi mô hình yếu.
+3. **Không phải Transformer nào cũng hơn**: PhoBERT **đóng băng** đọc cả nội dung chỉ đạt 0,363, **thấp hơn** mọi
+   mô hình NV1 trừ mốc tối thiểu. Lợi ích đến từ **fine-tune**, không từ bản thân mô hình lớn.
+4. **Cái giá của +0,053**: mỗi lượt fine-tune PhoBERT mất ~34 phút huấn luyện trên GPU, dùng 3,8 GB VRAM (số NV2 ghi trong `metrics.json`); NV1 chạy hoàn toàn
+   trên CPU laptop, giải thích được bằng SHAP và hệ số, và cho biết **vì sao** mô hình quyết định.
+5. **Hai hướng bổ sung cho nhau**: NV1 cung cấp mốc có kiểm định và phân tích dữ liệu (chất lượng nhãn, thiên lệch
+   pipeline, chéo miền); NV2 cung cấp mô hình mạnh hơn để triển khai. Hướng đáng thử tiếp: đưa xác suất PhoBERT
+   làm một mô hình nền trong stacking của NV1 (cần NV2 xuất xác suất OOF).
+
 ---
 
 ## 9. Chất lượng nhãn và trần hiệu năng (đóng góp cho cả nhóm)
@@ -493,6 +665,7 @@ nhiên, mô hình v2 **tốt hơn rõ** (5,6× so với 3,9×) và kết luận 
 | Báo cáo | `scripts/report_type_nv1.py` → `nv1/results_tables.md`, hình 1–9 | Bảng 1–5, kiểm định |
 | Phân tích | `scripts/type_nv1_insights.py` → hình 10–12 | κ, thiên lệch pipeline, Confident Learning, LOSO, learning curve |
 | GĐ6 | `scripts/type_nv1_gd6.py` → `nv1/gd6_tables.md`, `nv1/gd6.json`, hình 13–15 | P/R/F1, LOCO, SHAP, lỗi theo pipeline |
+| So với NV2 | `scripts/type_nv1_compare_nv2.py` → `nv1/compare_nv2.md`, `nv1/compare_nv2.json`, hình 16 | Kiểm tra cùng dữ liệu, so Macro AP và AP từng nhãn |
 | Kiểm thử | `tests/research/test_type_nv1.py` | 24 test (metric, ngưỡng, stacking không rò rỉ, ablation) |
 
 Thành quả cho nhóm: mốc baseline đa nhãn có kiểm định cho NV2/NV3; mốc vi phạm logic Detection–Type cho NV3; danh
@@ -503,8 +676,9 @@ sách rà soát nhãn 17.590 cặp cho bước gold; phát hiện thiên lệch 
 ## 13. Tự phản biện và hỏi đáp trước hội đồng
 
 1. **Sao dùng ML cổ điển mà không deep learning?** Vai trò NV1 theo plan là baseline đa nhãn và nghiên cứu đặc
-   trưng; cần giải thích được (SHAP, hệ số) và chạy trên CPU. Transformer do NV2 phụ trách. Stacking cổ điển đạt
-   0,499 là **mốc** để NV2/NV3 chứng minh giá trị của mô hình phức tạp hơn (so sánh phải cùng tập validation v2).
+   trưng; cần giải thích được (SHAP, hệ số) và chạy trên CPU. Transformer do NV2 phụ trách. Trên cùng validation,
+   PhoBERT fine-tune của NV2 hơn stacking +0,053 Macro AP, nhưng **không hơn ở Misleading** và PhoBERT đóng băng còn
+   kém NV1 (mục 8.5). Nghĩa là mô hình lớn có ích khi được fine-tune trên GPU, còn giới hạn chính vẫn là nhãn.
 2. **Sao không báo điểm test?** Test dành cho gold người gán; hiện test chỉ có nhãn AI, cùng phân phối với
    validation. Dùng test để chọn bất cứ thứ gì là rò rỉ. Giữ nguyên để nhóm chấm một lần khi có gold.
 3. **Học trên nhãn AI thì kết quả có ý nghĩa gì?** Đo mức mô hình tái tạo được nhãn của quy trình gán nhãn. Vì vậy
@@ -535,6 +709,13 @@ sách rà soát nhãn 17.590 cặp cho bước gold; phát hiện thiên lệch 
     của mô hình là học chủ đề (tử vi, sức khoẻ) và nhầm câu hỏi thông tin với câu hỏi câu khách.
 15. **Đóng góp riêng của bạn?** Bảng mục 12: toàn bộ pipeline NV1, GĐ6 của NV1, phân tích chất lượng nhãn, script
     dựng dữ liệu v2; mọi commit trên nhánh `feat/Type_Classification/Nguyen_Minh_Tuan`.
+16. **EDA GĐ4 đề xuất chọn ngưỡng trên validation, sao bạn làm khác?** Chọn ngưỡng và báo điểm trên cùng một tập
+    cho điểm lạc quan. Muốn tránh thì phải chấm trên test, mà test cần giữ cho gold. Chọn ngưỡng trên OOF của train
+    giữ được cả validation lẫn test; chênh OOF–validation ≤ 0,012 cho thấy cách này không làm mất độ chính xác (mục 3.1).
+17. **Sao dữ liệu 52.620 bài mà file gốc có 55.562?** 2.942 bài không đạt bộ lọc `merge_ready` của EDA GĐ4 (nhãn bị
+    che, gán chưa xong, thiếu metadata/ảnh; 797 bài có nhãn Unknown). Split của nhóm chỉ chứa bài đạt lọc (mục 2).
+18. **So sánh với NV2 có công bằng không?** Macro AP thì công bằng: cùng file nhãn (kiểm SHA-256), cùng 7.893 bài,
+    cùng định nghĩa AP. Macro-F1 thì chưa ghép cặp được vì hai bên chọn ngưỡng và chấm trên tập khác nhau (mục 8.5).
 
 ---
 
@@ -565,6 +746,8 @@ python -X utf8 scripts/train_type_nv1.py --config configs/type_nv1/experiments.y
 python -X utf8 scripts/report_type_nv1.py --dataset-root ../data_pr/dataset_v2.0
 python -X utf8 scripts/type_nv1_insights.py --dataset-root ../data_pr/dataset_v2.0 --cache ../data_pr/nv1_cache_v2 --queue ../data_pr/nv1_v2_review_queue.csv
 python -X utf8 scripts/type_nv1_gd6.py --dataset-root ../data_pr/dataset_v2.0 --cache ../data_pr/nv1_cache_v2
+git fetch origin feat/Type_Classification/Ngoc_Nam
+python -X utf8 scripts/type_nv1_compare_nv2.py --dataset-root ../data_pr/dataset_v2.0 --nv2-ref origin/feat/Type_Classification/Ngoc_Nam
 python -m pytest tests/research -q
 ```
 
@@ -573,3 +756,72 @@ GĐ6 khoảng 40 phút. Artifact mỗi run theo `docs/RESEARCH_CONTRACTS.md` (ng
 `experiments/<run_id>/`, `results/<run_id>/{metrics.json, predictions.jsonl, oof_probs.npy, val_probs.npy}`,
 `checkpoints/<run_id>/{model.joblib, provenance.json}`; `run_id` có dạng
 `type_classification__<model>__v2-0__s20261124__<thời điểm>__<hash>`.
+
+---
+
+## 16. Mã nguồn: file nào làm gì, tham số nào, dùng ra sao
+
+### 16.1 Luồng chạy của code
+
+```mermaid
+flowchart TD
+  S0["type_nv1_dataset_v2.py<br/>--source data_v2.csv --splits gđ5/splits"] -->|dataset_v2.0/<br/>data.csv, split, manifest| S1
+  S1["type_nv1_features.py<br/>--embeddings"] -->|nv1_cache_v2/<br/>33 đặc trưng + 3 embedding| S2
+  S1 --> S3
+  S2["type_nv1_eda.py"] -->|nv1/eda.json<br/>kiểm định đặc trưng| R
+  S3["train_type_nv1.py<br/>--config experiments.yaml"] -->|results/&lt;run_id&gt;/<br/>metrics, xác suất OOF + val| S4
+  S4["report_type_nv1.py"] -->|Bảng 1–5, hình 1–9| R
+  S3 --> S5["type_nv1_insights.py"] -->|κ, Confident Learning,<br/>LOSO, learning curve, hình 10–12| R
+  S3 --> S6["type_nv1_gd6.py"] -->|P/R/F1, LOCO, SHAP,<br/>lỗi, hình 13–15| R
+  S3 --> S7["type_nv1_compare_nv2.py"] -->|so với NV2, hình 16| R
+  R[NV1_REPORT.md]
+```
+
+Code dùng chung nằm trong `src/type_classification/`; các script trong `scripts/` chỉ đọc dữ liệu, gọi code dùng
+chung và ghi kết quả. Không script nào đọc split test.
+
+### 16.2 Từng file làm gì
+
+| File | Làm gì | Nhận vào | Ghi ra |
+|---|---|---|---|
+| `src/type_classification/features.py` | Tính 33 đặc trưng thủ công cho mỗi bài (không học từ dữ liệu, không nhìn nhãn) | tiêu đề, sapo, nội dung | ma trận 33 cột |
+| `src/type_classification/lexicons.py` | Từ điển tiếng Việt cho 5 chiến thuật, viết từ định nghĩa nhãn | — | danh sách từ/cụm từ |
+| `src/type_classification/multilabel.py` | Khối đặc trưng (TF-IDF, thủ công, embedding) và 6 bộ phân loại: BR, ECC, Label Powerset, OvR SVM, OvR CatBoost, StackingMeta | ma trận đặc trưng, nhãn 5 cột | xác suất 5 nhãn |
+| `src/type_classification/evaluation.py` | Chọn ngưỡng, tính chỉ số đa nhãn, AUPRC, bootstrap theo nhóm, bootstrap ghép cặp | xác suất, nhãn, nhóm leakage | dict chỉ số |
+| `scripts/type_nv1_dataset_v2.py` | Ghép `data_v2.csv` với split của nhóm thành snapshot, kiểm tra nhãn chỉ là 0/1, logic Detection–Type, nhóm leakage không vượt split | `--source`, `--splits`, `--out` | `dataset_v2.0/` + `manifest.json` (SHA-256) |
+| `scripts/type_nv1_features.py` | Tính trước đặc trưng thủ công và embedding e5 cho mọi bài, lưu cache | `--dataset-root`, `--out`, `--embeddings`, `--threads` (mặc định 12) | `nv1_cache_v2/*.npy`, `meta.json` |
+| `scripts/type_nv1_eda.py` | Kiểm định đặc trưng trên train: Mann-Whitney + FDR, Fisher cho từ điển, Fightin' Words | `--dataset-root`, `--cache` | `nv1/eda.json`, hình 3–4 |
+| `scripts/train_type_nv1.py` | Chạy 14 cấu hình: lưới siêu tham số × 5 fold → chọn theo AUPRC OOF → chọn ngưỡng trên OOF → refit → chấm validation 1 lần | `--config`, `--dataset-root`, `--cache`, `--only` (chạy một số cấu hình) | `results/<run_id>/`, `checkpoints/<run_id>/` |
+| `scripts/report_type_nv1.py` | Tổng hợp các run cùng phiên bản dữ liệu, kiểm định ghép cặp, vẽ hình | `--dataset-root`, `--baseline` (mặc định TF-IDF tiêu đề) | `nv1/results.json`, `results_tables.md`, hình 1–9 |
+| `scripts/type_nv1_insights.py` | Chất lượng nhãn (κ, χ², Confident Learning), LOSO, learning curve | `--dataset-root`, `--cache`, `--queue` | `nv1/insights.json`, hàng đợi rà soát, hình 10–12 |
+| `scripts/type_nv1_gd6.py` | GĐ6: P/R/F1/accuracy, LOCO, SHAP, lỗi theo pipeline | `--dataset-root`, `--cache` | `nv1/gd6.json`, `gd6_tables.md`, hình 13–15 |
+| `scripts/type_nv1_compare_nv2.py` | Đọc kết quả NV2 từ nhánh Git của NV2, kiểm tra cùng dữ liệu, so sánh | `--dataset-root`, `--nv2-ref` | `nv1/compare_nv2.{json,md}`, hình 16 |
+| `configs/type_nv1/experiments.yaml` | Khai báo 14 cấu hình: khối đặc trưng, bộ phân loại, lưới tham số | — | — |
+| `tests/research/test_type_nv1.py` | 24 unit test: chỉ số, ngưỡng, stacking không rò rỉ, ablation | — | — |
+
+**33 đặc trưng thủ công** chia 4 nhóm: (1) **hình thức tiêu đề** (17): số ký tự, số từ, độ dài từ, có/số lượng/bắt
+đầu bằng số, dấu `?`, kết thúc bằng `?`, `!`, `…`, kết thúc bằng `…`, ngoặc kép, `:`, `-`, `,`, tỉ lệ chữ hoa, từ viết
+hoa toàn bộ; (2) **từ điển** (5): tò mò, cường điệu, cảm xúc, câu hỏi, gọi thẳng hoặc ra lệnh cho người đọc ("bạn", "hãy", "đừng"); (3) **nội dung** (5): độ
+dài (log), độ dài sapo, mật độ từ cảm xúc và cường điệu trên 1.000 từ, số dấu `?`; (4) **quan hệ tiêu đề–nội dung**
+(6): độ phủ từ tiêu đề trong đầu bài / toàn bài / sapo, số trong tiêu đề không có trong bài (số lượng và tỉ lệ), tỉ lệ
+dài tiêu đề/sapo.
+
+### 16.3 Tham số chính và vì sao chọn
+
+| Tham số | Giá trị | Đặt ở | Vì sao |
+|---|---|---|---|
+| Seed | 20261124 | `experiments.yaml` | Chạy lại ra đúng số |
+| Số fold | 5, GroupKFold có xáo trộn theo `leakage_group_id` | `experiments.yaml`, `train_type_nv1.py` | Bài trùng luôn cùng fold → OOF không bị thổi phồng |
+| Tiêu chí chọn siêu tham số | Macro AUPRC trên OOF | `experiments.yaml` | Không phụ thuộc ngưỡng, ổn định với nhãn hiếm |
+| Lưới ngưỡng | 0,02 → 0,98, bước 0,01; 3 chế độ: 0,5 cố định / 1 ngưỡng chung / từng nhãn | `evaluation.py` | Ngưỡng tối ưu F1 của nhãn hiếm thường xa 0,5 |
+| TF-IDF tiêu đề | từ 1–2-gram (`min_df=2`) + ký tự 2–5-gram `char_wb` (`min_df=3`, tối đa 200.000), `sublinear_tf` | `multilabel.py` | Tiếng Việt tách âm tiết; ký tự bắt được dấu câu, viết hoa |
+| TF-IDF nội dung | từ 1–2-gram, `min_df=3`, tối đa 200.000, `sublinear_tf` | `multilabel.py` | Giới hạn kích thước, giảm ảnh hưởng từ lặp nhiều |
+| Logistic Regression | `solver="liblinear"`, `class_weight="balanced"`, `max_iter=2000`; C theo lưới của từng cấu hình (0,01–4) | `multilabel.py`, `experiments.yaml` | Cân bằng lớp cho nhãn hiếm; C nhỏ = điều chuẩn mạnh |
+| Classifier Chains | 5 chuỗi, thứ tự nhãn ngẫu nhiên, lấy trung bình | `experiments.yaml` | Một thứ tự cố định có thể thiên lệch |
+| Label Powerset | LR trên 31 tổ hợp nhãn có trong train, C ∈ {1, 4} | `multilabel.py` | Xác suất nhãn = tổng xác suất các tổ hợp chứa nhãn đó |
+| OvR SVM | `LinearSVC(class_weight="balanced")` + hiệu chỉnh Platt (`sigmoid`, 3 fold trong); C ∈ {0,02; 0,05; 0,1; 0,2} | `multilabel.py` | SVM không cho xác suất; cần xác suất để chọn ngưỡng và stacking |
+| CatBoost | 600–800 vòng, độ sâu 4–6, `learning_rate=0.05`, `auto_class_weights="Balanced"` | `multilabel.py`, `experiments.yaml` | Bắt quan hệ phi tuyến giữa đặc trưng; SHAP chính xác cho cây |
+| Embedding | `intfloat/multilingual-e5-small` (revision cố định), tiền tố `query: `, mean pooling; tối đa 64 / 128 / 256 token cho tiêu đề / sapo / nội dung; nội dung lấy 2.000 ký tự đầu | `type_nv1_features.py` | Mô hình nhỏ chạy được trên CPU; tính 1 lần rồi cache |
+| Stacking | Mỗi nhãn 1 LR (C = 1) trên **logit** OOF của 5 mô hình nền (TF-IDF tiêu đề + nội dung BR, Classifier Chains, 33 thủ công CatBoost, Semantic LR, Ghép tất cả LR) × 5 nhãn = 25 cột; `cross_label=false` cho bản ablation chỉ 5 cột cùng nhãn | `multilabel.py`, `experiments.yaml` | Logit có thang đo tốt hơn xác suất; xem mọi nhãn để học quan hệ nhãn |
+| Bootstrap | CI 95%: 1.000 lần lấy mẫu lại **theo nhóm leakage**; so sánh ghép cặp: 2.000 lần | `evaluation.py` | Bài cùng nhóm không độc lập, phải lấy mẫu cả nhóm |
+| Song song | `NV1_JOBS` (mặc định 5) tiến trình fit nhãn/chuỗi | biến môi trường | Rút thời gian trên CPU |
