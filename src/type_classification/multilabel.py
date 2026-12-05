@@ -211,7 +211,7 @@ class EnsembleChains:
 
 
 class LabelPowerset:
-    """Each observed label combination is one class (31 in train); label probability =
+    """Each observed label combination is one class (32 in the v2.0 train split); label probability =
     sum of probabilities of the combinations containing it."""
 
     def __init__(self, C=1.0):

@@ -27,7 +27,7 @@ Người muốn chạy lại hoặc sửa code đọc mục 15–16.
 Năm chiến thuật (theo `quy tắc gán nhãn.docx` của nhóm): **Curiosity Gap** (cố ý giấu thông tin), **Exaggeration**
 (phóng đại), **Emotional Bait** (kích thích cảm xúc), **Question-based** (câu hỏi làm mồi), **Misleading
 Presentation** (trình bày dẫn đến kỳ vọng sai). Một tiêu đề có thể dùng nhiều chiến thuật cùng lúc, nên đây là
-bài toán **đa nhãn**, không phải chọn 1 trong 5.
+bài toán **đa nhãn**: mỗi nhãn là một câu hỏi có/không riêng.
 
 ### A.2 Luồng công việc của cả nhóm (8 giai đoạn theo PLAN)
 
@@ -119,7 +119,7 @@ flowchart LR
 | Cải tiến so với plan? | Stacking hơn "ghép đặc trưng" của plan **+0,042** (p < 0,001); ngưỡng từng nhãn +0,063; giao thức OOF không rò rỉ | Mục 6 |
 | Nhãn nào dễ/khó? | Question 0,697 (dấu `?` gần như đủ) · Curiosity 0,565 · Emotional 0,517 · Exaggeration 0,508 · **Misleading 0,208** | Bảng G2 |
 | Mô hình có học "nguồn báo"/"chuyên mục" thay vì chiến thuật? | Phần lớn **không**: bỏ hẳn một báo khỏi train, AUPRC trên báo đó giảm trung bình 0,007; bỏ một chuyên mục giảm trung bình 0,032, lớn nhất "Thế giới" 0,123 | Mục 8.2 |
-| Giải thích được? | SHAP chính xác (TreeSHAP): dấu `?` (Question), từ điển tò mò/cảm xúc, **tiêu đề dài và ít trùng từ với sapo** (Curiosity/Exaggeration/Emotional) — khớp kiểm định thống kê độc lập | Mục 8.4 |
+| Giải thích được? | SHAP chính xác (TreeSHAP): dấu `?` (Question), từ điển tò mò/cảm xúc, **tiêu đề dài và ít trùng từ với sapo** (Curiosity/Exaggeration/Emotional); khớp kiểm định thống kê độc lập | Mục 8.4 |
 | Lỗi đến từ đâu? | 80% dương tính giả nằm ở pipeline gán nhanh (chỉ chiếm 40% bài) (tỉ lệ nhãn cao gấp 6 lần pipeline đồng thuận); nhiều lỗi "tự tin nhất" thực chất là **nhãn sai/thiếu** | Mục 8.3, 9 |
 | Trần hiệu năng? | Hai lượt gán AI trên cùng bài chỉ đồng ý κ = 0,43–0,66 → nhãn là giới hạn chính, không phải mô hình | Mục 9 |
 | Thêm dữ liệu có giúp? | Có nhưng giảm dần: AUPRC 0,361 (10%) → 0,437 (100%); từ 75% → 100% chỉ +0,007; Misleading đứng ở ~0,10 | Mục 10 |
@@ -138,19 +138,20 @@ soát 17.590 cặp bài–nhãn), script dựng snapshot v2 có kiểm tra, 24 u
 T1.3 đặc trưng thủ công; T1.4 đặc trưng ngữ nghĩa; T1.5 kết hợp đặc trưng. Báo Macro-F1, Micro-F1, F1 từng nhãn,
 Hamming loss và tỉ lệ vi phạm logic Detection–Type.
 
-**Hiện trạng khi bắt đầu:**
+**Những chỗ khiến bài toán khó hơn phân loại văn bản thông thường** (cách xử lý và kết quả ở mục 11):
 
-| Vấn đề | Hệ quả nếu làm "theo cách thông thường" |
-|---|---|
-| Nhãn do AI gán, chưa có gold người gán | Điểm test "đẹp" nhưng chỉ đo khả năng bắt chước AI gán nhãn |
-| Bài trùng/gần trùng (`leakage_group_id`) | Chọn mô hình trên validation hoặc CV ngẫu nhiên → điểm bị thổi phồng |
-| 5 nhãn mất cân bằng mạnh (Misleading 3,5%) | Ngưỡng 0,5 cho F1 thấp; Accuracy > 90% nhưng vô nghĩa |
-| Không có GPU | Lưới siêu tham số TF-IDF trên 37k bài mất hàng giờ |
-| Plan gợi ý "ghép đặc trưng" (T1.5) | Thực nghiệm v1: ghép thẳng TF-IDF với đặc trưng dày làm **giảm** điểm |
-| Giữa chừng nhóm gửi **dữ liệu v2** (gấp đôi, chia lại split) | Toàn bộ kết quả v1 mất giá trị so sánh, phải chạy lại trong 3 ngày |
+| Chỗ khó | Thấy trong dữ liệu | Hệ quả nếu làm theo cách thông thường |
+|---|---|---|
+| Nhãn do AI gán, chưa có gold người gán | Hai lượt gán trên cùng bài chỉ khớp κ = 0,43–0,66 | Điểm test chỉ đo mức bắt chước quy trình gán nhãn; trần điểm thấp |
+| Bài trùng/gần trùng | Nhóm `leakage_group_id` gom bài cùng nội dung | CV ngẫu nhiên hoặc chọn trên validation cho điểm bị thổi phồng |
+| 5 nhãn mất cân bằng mạnh | Misleading 3,5%; đoán toàn 0 đúng 96,5% | Ngưỡng 0,5 cho F1 thấp; Accuracy cao nhưng không nói gì |
+| Nhãn đi kèm nhau | P(Curiosity \| Emotional) = 0,45 | Mô hình độc lập từng nhãn bỏ qua thông tin này |
+| Đặc trưng khác loại | TF-IDF thưa ~400 nghìn cột, đặc trưng dày ~1.200 cột | Ghép thẳng vào một mô hình (T1.5 của plan) làm **giảm** điểm |
+| Chiến thuật lẫn chủ đề và nguồn báo | Chỉ biết tên báo đạt Macro-F1 0,258; từ nổi bật có "con giáp, ung thư" | Mô hình học chủ đề/nguồn thay cho chiến thuật |
+| Misleading cần đối chiếu nội dung | Hình thức tiêu đề không có dấu hiệu rõ | Đặc trưng chỉ từ tiêu đề không đủ |
 
-**Phiên bản v1** (19.629 bài train) đã hoàn thành đủ T1.1–T1.5: stacking Macro-F1 0,506 trên validation v1
-([báo cáo v1](nv1/v1/NV1_REPORT_v1.md)). Bản này (v2) chạy lại **toàn bộ** với dữ liệu mới, thêm GĐ6.
+**Phiên bản v1** (19.629 bài train) đã làm đủ T1.1–T1.5: stacking Macro-F1 0,506 trên validation v1
+([báo cáo v1](nv1/v1/NV1_REPORT_v1.md)). Bản này chạy lại toàn bộ trên dataset v2.0 và thêm GĐ6.
 
 ---
 
@@ -162,7 +163,7 @@ Mỗi bài có 5 nhãn nhị phân độc lập (thứ tự theo contract): `cur
 - **Snapshot** `dataset_v2.0` dựng bằng [`scripts/type_nv1_dataset_v2.py`](../../scripts/type_nv1_dataset_v2.py):
   `data_v2.csv` (GĐ3) + file split của nhóm trưởng (GĐ5) **chép nguyên byte**. Kiểm tra tự động: 0 nhãn thiếu,
   0 vi phạm Detection–Type, 0 nhóm leakage vượt split; manifest ghi SHA-256 mọi file.
-- **Vì sao 52.620 chứ không phải 55.562 bài:** `data_v2.csv` có 55.562 bài, nhưng EDA GĐ4 chỉ cho **52.620 bài đạt
+- **Vì sao còn 52.620 trên 55.562 bài:** `data_v2.csv` có 55.562 bài, nhưng EDA GĐ4 chỉ cho **52.620 bài đạt
   bộ lọc `merge_ready`** (94,71%) vào ba split. 2.942 bài bị loại vì còn trường nhãn bị che, trạng thái gán nhãn chưa
   xong, hoặc chưa nối được metadata và ảnh. NV1 dùng đúng 52.620 bài trong split của nhóm, nên số liệu khớp EDA GĐ4.
 - **Nhãn Unknown:** quy tắc gán nhãn cho phép mỗi Type nhận `1 / 0 / Unknown` (null). Trong 2.942 bài bị loại có
@@ -323,8 +324,8 @@ lớp sẵn (SVM **+0,108**, stacking **+0,063**). Với LR đã `class_weight="
 | 4 | Chọn siêu tham số theo **AUPRC** thay F1 | F1 phụ thuộc ngưỡng, nhiễu với nhãn 3,5% | Thứ hạng 12 mô hình theo AUPRC OOF và validation: Spearman 0,99 |
 | 5 | TF-IDF **âm tiết + ký tự** | Tiếng Việt viết tách âm tiết; ký tự bắt được dấu câu, viết hoa, biến thể | TF-IDF tiêu đề một mình (0,455) đã hơn embedding ngữ nghĩa (0,442) |
 | 6 | `class_weight="balanced"` | Mất cân bằng | Ngưỡng 0,5 đã gần tối ưu với BR (Bảng 3) |
-| 7 | Tối ưu **thời gian** trên CPU | Không GPU; v2 gấp đôi dữ liệu | Embedding tính 1 lần và cache (1 giờ 28 phút); fit 5 nhãn/5 chuỗi **song song** (joblib); thu gọn lưới C → 14 cấu hình chạy hết trong **4 giờ 24 phút** |
-| 8 | Chuẩn hoá phiên bản dữ liệu | Tránh trộn run v1/v2 | `run_id` chứa `v2-0`, `metrics.json` ghi `dataset_version`, script báo cáo chỉ đọc run đúng phiên bản |
+
+Các việc kỹ thuật giúp chạy lại được (cache embedding, fit song song, ghi phiên bản dữ liệu vào `run_id`) nằm ở mục 15.
 
 ---
 
@@ -354,7 +355,7 @@ lớp sẵn (SVM **+0,108**, stacking **+0,063**). Với LR đã `class_weight="
 | Câu hỏi nghiên cứu (plan) | Trả lời từ NV1 | Bằng chứng |
 |---|---|---|
 | Loại nào phát hiện được chỉ từ đặc trưng ngôn ngữ? | **Question-based**: 33 đặc trưng đạt F1 0,693, ngang stacking (0,697) và hơn TF-IDF (0,673); dấu `?` r = +0,86 | Bảng 2, mục 3.2 |
-| Loại nào cần nội dung? | Nội dung giúp **cả 5 nhãn** có ý nghĩa; nhiều nhất **Misleading (+0,034)** và Emotional (+0,030), ít nhất Question (+0,014) — đúng định nghĩa: "gây hiểu lầm" phải đối chiếu nội dung, câu hỏi nằm ở tiêu đề | Bảng 4b |
+| Loại nào cần nội dung? | Nội dung giúp **cả 5 nhãn** có ý nghĩa; nhiều nhất **Misleading (+0,034)** và Emotional (+0,030), ít nhất Question (+0,014), đúng với định nghĩa: "gây hiểu lầm" phải đối chiếu nội dung, câu hỏi nằm ở tiêu đề | Bảng 4b |
 | Quan hệ đồng xuất hiện có giúp? | **Ít, và chỉ khi học trên đầu ra mô hình**: Chains không hơn BR (p = 0,92); stacking xem logit mọi nhãn hơn chỉ cùng nhãn +0,007 (p = 0,006), tập trung ở Emotional (+0,016) | Bảng 4, 4b |
 | Có nên dùng ngưỡng riêng từng nhãn? | **Có**: không bao giờ kém 0,5; +0,063 – +0,108 | Bảng 3 |
 | Embedding ngữ nghĩa có đủ? | **Không một mình** (0,442 < TF-IDF tiêu đề 0,455): clickbait phụ thuộc **cách viết** hơn **nghĩa**; nhưng có ích khi kết hợp | Bảng 1 |
@@ -386,20 +387,21 @@ tiêu đề).
 
 **Bảng G2. Từng nhãn của stacking**
 
-| Nhãn | Ngưỡng | Bài dương (val) | Precision | Recall | F1 | Accuracy | AUPRC |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Curiosity | 0,71 | 1.057 | 0,496 | 0,656 | 0,565 | 0,865 | 0,563 |
-| Exaggeration | 0,75 | 828 | 0,450 | 0,583 | 0,508 | 0,882 | 0,488 |
-| Emotional | 0,79 | 622 | 0,453 | 0,603 | 0,517 | 0,911 | 0,538 |
-| Question | 0,83 | 397 | 0,598 | 0,836 | 0,697 | 0,964 | 0,582 |
-| Misleading | 0,74 | 274 | 0,155 | 0,314 | 0,208 | 0,917 | 0,115 |
+| Nhãn | Ngưỡng | Bài dương (val) | Precision | Recall | F1 | Accuracy | Đoán toàn 0 | AUPRC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Curiosity | 0,71 | 1.057 | 0,496 | 0,656 | 0,565 | 0,865 | 0,866 | 0,563 |
+| Exaggeration | 0,75 | 828 | 0,450 | 0,583 | 0,508 | 0,882 | 0,895 | 0,488 |
+| Emotional | 0,79 | 622 | 0,453 | 0,603 | 0,517 | 0,911 | 0,921 | 0,538 |
+| Question | 0,83 | 397 | 0,598 | 0,836 | 0,697 | 0,964 | 0,950 | 0,582 |
+| Misleading | 0,74 | 274 | 0,155 | 0,314 | 0,208 | 0,917 | 0,965 | 0,115 |
 
 Nhận xét:
-- **Accuracy gây ảo giác**: Misleading accuracy 91,7% nhưng F1 chỉ 0,208 — đoán "không" cho mọi bài cũng được 96,5%.
-  Vì vậy báo cáo dựa trên F1/AUPRC, không dựa trên Accuracy.
+- **Accuracy gây ảo giác**: cột "Đoán toàn 0" là Accuracy khi đoán "không" cho mọi bài (1 − tỉ lệ dương). Ở 4/5 nhãn
+  stacking có Accuracy thấp hơn mốc này dù F1 cao hơn nhiều; Misleading 91,7% so với 96,5%. Vì vậy mô hình được
+  xếp hạng bằng F1 và AUPRC.
 - Recall > Precision ở mọi nhãn: ngưỡng tối ưu F1 cho nhãn hiếm chấp nhận nhiều dương tính giả. Nếu hệ thống cần ít
   báo động nhầm, có thể nâng ngưỡng (precision/recall từng nhãn: hình 15).
-- Misleading AUPRC 0,115 chỉ gấp 3,3 lần tỉ lệ dương (3,5%) — nhãn khó nhất, xem mục 9.
+- Misleading AUPRC 0,115 chỉ gấp 3,3 lần tỉ lệ dương (3,5%); đây là nhãn khó nhất, xem mục 9.
 
 ![Precision/Recall](nv1/figures/15_precision_recall.png)
 
@@ -490,9 +492,11 @@ Diễn giải:
 1. **Quan hệ tiêu đề–sapo là tín hiệu chung của clickbait**: tiêu đề dài hơn sapo và **không lặp lại** nội dung sapo
    → tiêu đề "giấu" thông tin để câu click. Đặc trưng này do tôi thiết kế cho Misleading, nhưng hoá ra có ích cho cả
    Curiosity, Exaggeration, Emotional.
-2. **Từ điển chiến thuật** (viết từ định nghĩa nhãn) nằm trong top của đúng nhãn của nó → giả thuyết ngôn ngữ đúng.
+2. **Từ điển chiến thuật** (viết từ định nghĩa nhãn): từ tò mò đứng đầu Curiosity, từ hỏi đứng thứ hai ở Question,
+   từ cảm xúc (mật độ trong bài và trong tiêu đề) nằm trong top 5 của Emotional. Riêng từ điển cường điệu không vào
+   top 5 của Exaggeration; nhãn này dựa nhiều hơn vào quan hệ tiêu đề–sapo và dấu ngoặc kép.
 3. **Tỉ lệ chữ hoa ↓**: báo chính thống viết hoa tên riêng/cơ quan nhiều hơn; báo giải trí ít hơn.
-4. Misleading: mọi đặc trưng đều yếu (≤ 0,20) → không có dấu hiệu bề mặt; cần mô hình đọc hiểu (NV2/NV3).
+4. Misleading: mọi đặc trưng đều yếu (mạnh nhất 0,204) → không có dấu hiệu bề mặt; cần mô hình đọc hiểu (NV2/NV3).
 5. **Kiểm chứng chéo**: thứ hạng SHAP khớp kiểm định Mann-Whitney **độc lập** (mục 3.2: `?` +0,86, tiêu đề/sapo
    ±0,44–0,52) → giải thích không phải "ảo ảnh" của mô hình.
 
@@ -571,7 +575,7 @@ phân xử):
 - **Tự phản biện (trung thực)**: trên tập gán 2 lần này, mô hình **kém một lượt gán AI ở 4/5 nhãn**, chỉ hơn ở
   Question. Nguyên nhân: tập này thuộc pipeline đồng thuận, tỉ lệ dương rất thấp (Exaggeration 0,5–1,2%), trong khi
   mô hình học ngưỡng chung trên dữ liệu trộn với pipeline gán nhanh (tỉ lệ cao gấp 5–19 lần) → dự đoán thừa. Phù hợp
-  với Bảng G6. Hướng sửa: ngưỡng theo pipeline (cần biết pipeline lúc dự đoán — không có ở thực tế) hoặc tốt hơn,
+  với Bảng G6. Hướng sửa: ngưỡng theo pipeline (cần biết pipeline lúc dự đoán, điều không có ở thực tế) hoặc tốt hơn,
   **thống nhất chuẩn gán nhãn** trước khi huấn luyện.
 
 **Thiên lệch theo pipeline** (χ², p < 1e-9 mọi nhãn): pipeline nhanh 1 lượt cho Curiosity 25,7%, Exaggeration 23,2%,
@@ -612,7 +616,7 @@ ngẫu nhiên. Đã xuất **hàng đợi rà soát 17.590 cặp (bài, nhãn)**
 Có giúp nhưng **giảm dần** (50% → 100% chỉ +0,021); Misleading **đứng yên** ~0,10 từ 75% → cần **nhãn tốt hơn và
 đặc trưng mức nội dung**, không phải thêm số lượng.
 
-**So với v1** (chỉ tham khảo — split đã chia lại, 13.022 bài cũ đổi tập, tỉ lệ nhãn khác):
+**So với v1** (chỉ để tham khảo: split đã chia lại, 13.022 bài cũ đổi tập, tỉ lệ nhãn khác):
 
 | Chỉ số | v1 | v2 |
 |---|---:|---:|
@@ -632,22 +636,22 @@ nhiên, mô hình v2 **tốt hơn rõ** (5,6× so với 3,9×) và kết luận 
 
 ---
 
-## 11. Khó khăn và cách khắc phục
+## 11. Khó khăn của bài toán và cách xử lý
 
-| # | Khó khăn | Ảnh hưởng nếu bỏ qua | Cách khắc phục | Bằng chứng hiệu quả |
-|---|---|---|---|---|
-| 1 | Nhãn là pseudo-label AI, test gold chưa có | Báo điểm test "đẹp" nhưng vô nghĩa; rò rỉ khi chọn mô hình | Không đọc test; mọi lựa chọn trên OOF 5-fold của train; validation chấm 1 lần; CI bootstrap | OOF ≈ validation (chênh ≤ 0,012) |
-| 2 | Bài trùng/gần trùng giữa các tập | Điểm bị thổi phồng | GroupKFold + bootstrap theo `leakage_group_id` | 0 nhóm vượt split (kiểm tra khi dựng dữ liệu) |
-| 3 | Mất cân bằng nhãn (Misleading 3,5%) | Ngưỡng 0,5 cho F1 thấp; Accuracy gây ảo giác | `class_weight="balanced"`, ngưỡng từng nhãn chọn trên OOF, báo AUPRC | +0,063 – +0,108 Macro-F1 (Bảng 3) |
-| 4 | Không có GPU; LR > 20 phút/fold | Không kịp chạy lưới siêu tham số | Embedding nhỏ tính 1 lần (cache), fit song song (joblib), thu gọn lưới C | 14 cấu hình chạy hết trên CPU trong 4 giờ 24 phút |
-| 5 | Ghép TF-IDF (~400k chiều thưa) với đặc trưng dày làm giảm điểm | Mô hình "kết hợp" kém mô hình đơn | Late fusion: stacking trên logit OOF của 5 mô hình nền | +0,042 so với ghép thẳng (p < 0,001) |
-| 6 | Classifier Chains không khai thác được quan hệ nhãn | Tốn công, không lợi | Ablation 2 cách (Chains vs BR; stacking mọi nhãn vs cùng nhãn) → kết luận có kiểm định | Chains −0,006 (p = 0,92); stacking mọi nhãn +0,007 (p = 0,006) |
-| 7 | Nhãn không nhất quán giữa pipeline; pipeline trùng với nguồn báo | Mô hình học "cách gán nhãn" của từng pipeline | κ, χ², Cramér's V; Confident Learning + hàng đợi rà soát; phân tích lỗi theo pipeline | Bài bị nghi bất đồng gấp 7–415 lần; 80% FP ở pipeline nhanh |
-| 8 | Nguy cơ học thể loại/nguồn thay vì chiến thuật | Mô hình không tổng quát | Fightin' Words phát hiện; LOSO, LOCO kiểm tra | AUPRC giảm trung bình 0,007 (nguồn), 0,032 (chuyên mục) |
-| 9 | Misleading cần đối chiếu nội dung | F1 thấp | Đặc trưng quan hệ tiêu đề–nội dung, cosine ngữ nghĩa, ablation nội dung | Nội dung giúp Misleading nhiều nhất (+0,034\*) |
-| 10 | Dữ liệu đổi giữa chừng (v2: 52.620 bài, split mới), hạn 3 ngày | Kết quả cũ mất giá trị, dễ trộn run cũ/mới | Script dựng snapshot có kiểm tra; `run_id`/metrics ghi phiên bản; chạy lại toàn bộ qua đêm | 0 vi phạm, run v1/v2 tách biệt, xong trong 1 ngày |
-| 11 | Lỗi kỹ thuật: SVM hiệu chỉnh không có `coef_`; stacking cần mô hình nền từ lần chạy khác; CI thiếu thư viện | Crash, kết quả sai lặng lẽ | Sửa tận gốc + test; đọc run đã lưu đúng phiên bản; thêm scikit-learn/scipy vào CI | 24 test, CI xanh |
-| 12 | Chuyên mục chuẩn hoá chỉ có ở 41% bài | Đánh giá chéo chuyên mục thiếu phủ | Đánh giá trên phần có nhãn chuyên mục, nêu rõ giới hạn | Bảng G3 |
+Mỗi dòng là một đặc điểm của dữ liệu hoặc của bài toán đa nhãn, không phải sự cố khi làm. Cột "Code" chỉ chỗ cài
+cách xử lý; cột cuối là kết quả đo được.
+
+| # | Khó khăn | Vì sao khó | Cách xử lý | Code | Kết quả |
+|---|---|---|---|---|---|
+| 1 | Nhãn là pseudo-label AI, chưa có gold | Chọn mô hình trên tập dùng để báo điểm làm điểm lạc quan; test phải để dành cho gold | Mọi lựa chọn (siêu tham số, ngưỡng, kết hợp) trên OOF 5-fold của train; validation chấm 1 lần; test không đọc | `train_type_nv1.py` | OOF và validation chênh ≤ 0,012 ở mọi mô hình |
+| 2 | Bài trùng, gần trùng | Hai bản gần giống nhau ở hai fold: mô hình "nhớ" bài, OOF cao giả; bootstrap từng bài cho CI hẹp giả | `GroupKFold` theo `leakage_group_id`; bootstrap lấy mẫu cả nhóm | `train_type_nv1.py`, `evaluation.paired_bootstrap` | 0 nhóm vượt split; CI Macro-F1 rộng 0,028 |
+| 3 | Nhãn dương hiếm (Misleading 3,5%) | Ngưỡng 0,5 bỏ sót bài dương; Accuracy của "đoán toàn 0" đã 86,6–96,5% | `class_weight="balanced"`; chọn mô hình theo macro AUPRC; ngưỡng từng nhãn chọn trên OOF (lưới 0,02–0,98) | `evaluation.fit_thresholds` | +0,005 đến +0,108 Macro-F1 (Bảng 3); 14/14 mô hình không thua 0,5 |
+| 4 | Nhãn đi kèm nhau | P(Curiosity \| Emotional) = 0,45; BR bỏ qua quan hệ này | Classifier Chains, Label Powerset (32 tổ hợp), stacking nhìn logit mọi nhãn; ablation có kiểm định | `multilabel.py` | Chains −0,006 (p = 0,92); stacking mọi nhãn +0,007 (p = 0,006) |
+| 5 | Đặc trưng khác loại (TF-IDF thưa ~400 nghìn cột, đặc trưng dày ~1.200 cột) | Một LR với một hệ số C: khối thưa chiếm phần lớn trọng số | Late fusion: mỗi khối một mô hình nền, tầng trên là LR trên 25 cột logit OOF | `multilabel.StackingMeta` | +0,042 so với ghép thẳng (p < 0,001); ghép thẳng thua TF-IDF đơn 0,022 |
+| 6 | Chiến thuật lẫn chủ đề và nguồn báo | Chỉ biết tên báo đạt 0,258; Fightin' Words cho thấy từ chủ đề (tử vi, sức khoẻ) | Đặc trưng viết từ định nghĩa nhãn; đánh giá bỏ hẳn một báo (LOSO), một chuyên mục (LOCO) | `type_nv1_insights.py`, `type_nv1_gd6.py` | AUPRC giảm trung bình 0,007 (nguồn), 0,032 (chuyên mục) |
+| 7 | Nhãn không nhất quán giữa hai pipeline gán nhãn | Tỉ lệ dương lệch gần 6 lần; mô hình học trên dữ liệu trộn | κ hai lượt gán; Confident Learning trên OOF; đọc lỗi theo pipeline | `analysis.py`, `type_nv1_insights.py` | Bài bị nghi bất đồng gấp 7–415 lần; 80% FP ở pipeline nhanh; 17.590 cặp cần rà soát |
+| 8 | Misleading cần đối chiếu nội dung | Hình thức tiêu đề không có dấu hiệu rõ (SHAP mạnh nhất 0,20) | Đặc trưng quan hệ tiêu đề–sapo–thân bài, cosine ngữ nghĩa, TF-IDF nội dung | `features.py` | Nội dung giúp Misleading nhiều nhất (+0,034\*); F1 vẫn chỉ 0,208 (mục 14) |
+| 9 | Chuyên mục chuẩn hoá chỉ có ở 41% bài | Đánh giá chéo chuyên mục thiếu phủ | Đánh giá trên phần có nhãn chuyên mục, nêu rõ giới hạn | `type_nv1_gd6.py` | Bảng G3 |
 
 ---
 
@@ -704,7 +708,7 @@ sách rà soát nhãn 17.590 cặp cho bước gold; phát hiện thiên lệch 
 12. **Accuracy cao (86–96%) sao không báo là chính?** Nhãn hiếm: đoán "không" cho mọi bài cũng đạt 86,6–96,5%.
     F1/AUPRC mới phản ánh khả năng tìm bài dương.
 13. **Tại sao Misleading kém?** Tỉ lệ dương thấp nhất (3,5%), κ trung bình, Confident Learning nghi 19% nhãn, không
-    có dấu hiệu bề mặt (SHAP ≤ 0,20), learning curve đứng yên; định nghĩa cần đối chiếu nội dung dài.
+    có dấu hiệu bề mặt (SHAP mạnh nhất 0,20), learning curve đứng yên; định nghĩa cần đối chiếu nội dung dài.
 14. **Lỗi mô hình hay lỗi nhãn?** Cả hai, tách được: nhiều lỗi tự tin nhất là nhãn thiếu/thừa (mục 8.3c); lỗi thật
     của mô hình là học chủ đề (tử vi, sức khoẻ) và nhầm câu hỏi thông tin với câu hỏi câu khách.
 15. **Đóng góp riêng của bạn?** Bảng mục 12: toàn bộ pipeline NV1, GĐ6 của NV1, phân tích chất lượng nhãn, script
@@ -752,7 +756,9 @@ python -m pytest tests/research -q
 ```
 
 Thời gian trên CPU: đặc trưng + embedding 1 giờ 28 phút; huấn luyện 14 cấu hình 4 giờ 24 phút; báo cáo, phân tích,
-GĐ6 khoảng 40 phút. Artifact mỗi run theo `docs/RESEARCH_CONTRACTS.md` (ngoài Git):
+GĐ6 khoảng 40 phút. Để chạy được trên CPU: embedding tính một lần rồi cache, 5 nhãn (hoặc 5 chuỗi) fit song song bằng
+joblib, lưới C giữ 2–3 giá trị. Để không trộn kết quả của hai phiên bản dữ liệu: `run_id` chứa `v2-0`,
+`metrics.json` ghi `dataset_version`, script báo cáo chỉ đọc run đúng phiên bản. Artifact mỗi run theo `docs/RESEARCH_CONTRACTS.md` (ngoài Git):
 `experiments/<run_id>/`, `results/<run_id>/{metrics.json, predictions.jsonl, oof_probs.npy, val_probs.npy}`,
 `checkpoints/<run_id>/{model.joblib, provenance.json}`; `run_id` có dạng
 `type_classification__<model>__v2-0__s20261124__<thời điểm>__<hash>`.
@@ -785,7 +791,7 @@ chung và ghi kết quả. Không script nào đọc split test.
 | File | Làm gì | Nhận vào | Ghi ra |
 |---|---|---|---|
 | `src/type_classification/features.py` | Tính 33 đặc trưng thủ công cho mỗi bài (không học từ dữ liệu, không nhìn nhãn) | tiêu đề, sapo, nội dung | ma trận 33 cột |
-| `src/type_classification/lexicons.py` | Từ điển tiếng Việt cho 5 chiến thuật, viết từ định nghĩa nhãn | — | danh sách từ/cụm từ |
+| `src/type_classification/lexicons.py` | Từ điển tiếng Việt cho 5 chiến thuật, viết từ định nghĩa nhãn | không | danh sách từ/cụm từ |
 | `src/type_classification/multilabel.py` | Khối đặc trưng (TF-IDF, thủ công, embedding) và 6 bộ phân loại: BR, ECC, Label Powerset, OvR SVM, OvR CatBoost, StackingMeta | ma trận đặc trưng, nhãn 5 cột | xác suất 5 nhãn |
 | `src/type_classification/evaluation.py` | Chọn ngưỡng, tính chỉ số đa nhãn, AUPRC, bootstrap theo nhóm, bootstrap ghép cặp | xác suất, nhãn, nhóm leakage | dict chỉ số |
 | `scripts/type_nv1_dataset_v2.py` | Ghép `data_v2.csv` với split của nhóm thành snapshot, kiểm tra nhãn chỉ là 0/1, logic Detection–Type, nhóm leakage không vượt split | `--source`, `--splits`, `--out` | `dataset_v2.0/` + `manifest.json` (SHA-256) |
@@ -796,8 +802,8 @@ chung và ghi kết quả. Không script nào đọc split test.
 | `scripts/type_nv1_insights.py` | Chất lượng nhãn (κ, χ², Confident Learning), LOSO, learning curve | `--dataset-root`, `--cache`, `--queue` | `nv1/insights.json`, hàng đợi rà soát, hình 10–12 |
 | `scripts/type_nv1_gd6.py` | GĐ6: P/R/F1/accuracy, LOCO, SHAP, lỗi theo pipeline | `--dataset-root`, `--cache` | `nv1/gd6.json`, `gd6_tables.md`, hình 13–15 |
 | `scripts/type_nv1_compare_nv2.py` | Đọc kết quả NV2 từ nhánh Git của NV2, kiểm tra cùng dữ liệu, so sánh | `--dataset-root`, `--nv2-ref` | `nv1/compare_nv2.{json,md}`, hình 16 |
-| `configs/type_nv1/experiments.yaml` | Khai báo 14 cấu hình: khối đặc trưng, bộ phân loại, lưới tham số | — | — |
-| `tests/research/test_type_nv1.py` | 24 unit test: chỉ số, ngưỡng, stacking không rò rỉ, ablation | — | — |
+| `configs/type_nv1/experiments.yaml` | Khai báo 14 cấu hình: khối đặc trưng, bộ phân loại, lưới tham số | không | không |
+| `tests/research/test_type_nv1.py` | 24 unit test: chỉ số, ngưỡng, stacking không rò rỉ, ablation | không | không |
 
 **33 đặc trưng thủ công** chia 4 nhóm: (1) **hình thức tiêu đề** (17): số ký tự, số từ, độ dài từ, có/số lượng/bắt
 đầu bằng số, dấu `?`, kết thúc bằng `?`, `!`, `…`, kết thúc bằng `…`, ngoặc kép, `:`, `-`, `,`, tỉ lệ chữ hoa, từ viết
@@ -818,7 +824,7 @@ dài tiêu đề/sapo.
 | TF-IDF nội dung | từ 1–2-gram, `min_df=3`, tối đa 200.000, `sublinear_tf` | `multilabel.py` | Giới hạn kích thước, giảm ảnh hưởng từ lặp nhiều |
 | Logistic Regression | `solver="liblinear"`, `class_weight="balanced"`, `max_iter=2000`; C theo lưới của từng cấu hình (0,01–4) | `multilabel.py`, `experiments.yaml` | Cân bằng lớp cho nhãn hiếm; C nhỏ = điều chuẩn mạnh |
 | Classifier Chains | 5 chuỗi, thứ tự nhãn ngẫu nhiên, lấy trung bình | `experiments.yaml` | Một thứ tự cố định có thể thiên lệch |
-| Label Powerset | LR trên 31 tổ hợp nhãn có trong train, C ∈ {1, 4} | `multilabel.py` | Xác suất nhãn = tổng xác suất các tổ hợp chứa nhãn đó |
+| Label Powerset | LR trên 32 tổ hợp nhãn có trong train, C ∈ {1, 4} | `multilabel.py` | Xác suất nhãn = tổng xác suất các tổ hợp chứa nhãn đó |
 | OvR SVM | `LinearSVC(class_weight="balanced")` + hiệu chỉnh Platt (`sigmoid`, 3 fold trong); C ∈ {0,02; 0,05; 0,1; 0,2} | `multilabel.py` | SVM không cho xác suất; cần xác suất để chọn ngưỡng và stacking |
 | CatBoost | 600–800 vòng, độ sâu 4–6, `learning_rate=0.05`, `auto_class_weights="Balanced"` | `multilabel.py`, `experiments.yaml` | Bắt quan hệ phi tuyến giữa đặc trưng; SHAP chính xác cho cây |
 | Embedding | `intfloat/multilingual-e5-small` (revision cố định), tiền tố `query: `, mean pooling; tối đa 64 / 128 / 256 token cho tiêu đề / sapo / nội dung; nội dung lấy 2.000 ký tự đầu | `type_nv1_features.py` | Mô hình nhỏ chạy được trên CPU; tính 1 lần rồi cache |
