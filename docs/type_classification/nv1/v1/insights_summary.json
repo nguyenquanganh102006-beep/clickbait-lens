@@ -1,0 +1,38 @@
+{
+ "reliability": {
+  "curiosity_gap": 0.622,
+  "exaggeration": 0.391,
+  "emotional_bait": 0.549,
+  "question_based": 0.198,
+  "misleading_presentation": 0.489
+ },
+ "suspect": {
+  "curiosity_gap": 0.1156,
+  "exaggeration": 0.1235,
+  "emotional_bait": 0.0837,
+  "question_based": 0.0362,
+  "misleading_presentation": 0.198
+ },
+ "lc": [
+  [
+   1967,
+   0.355
+  ],
+  [
+   4915,
+   0.387
+  ],
+  [
+   9827,
+   0.422
+  ],
+  [
+   14729,
+   0.433
+  ],
+  [
+   19629,
+   0.442
+  ]
+ ]
+}

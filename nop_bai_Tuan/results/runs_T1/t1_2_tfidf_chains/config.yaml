@@ -1,0 +1,33 @@
+format_version: '1.0'
+run_mode: research
+task: type_classification
+seed: 20261124
+data:
+  dataset_version: '2.0'
+  inputs: title + content head (2000 chars) + lead; image not used
+cv:
+  folds: 5
+  group_column: leakage_group_id
+  selection_metric: oof_macro_auprc
+threshold:
+  modes:
+  - fixed
+  - global
+  - per_label
+  export: per_label
+  fit_on: train_oof
+experiment_key: t1_2_tfidf_chains
+experiment:
+  id: T1.2
+  blocks:
+  - tfidf_title
+  - tfidf_content
+  classifier: ecc_lr
+  grid:
+    C:
+    - 0.5
+    - 1.0
+    - 2.0
+    n_chains:
+    - 5
+run_id: type_classification__t1-2-tfidf-chains__v2-0__s20261124__20261202T153915Z__ef5e7e7e

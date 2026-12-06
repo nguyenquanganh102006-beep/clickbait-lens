@@ -51,7 +51,8 @@ def load_config(path):
 def new_run(config, repo_root):
     root = Path(repo_root)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_id = f"{config['task']}__{config['model']['name']}__v1-0__s{config['seed']}__{stamp}__{canonical_hash(config)[:8]}"
+    version = str(config.get("data", {}).get("dataset_version", "1.0")).replace(".", "-")
+    run_id = f"{config['task']}__{config['model']['name']}__v{version}__s{config['seed']}__{stamp}__{canonical_hash(config)[:8]}"
     path = root / "experiments" / run_id
     path.mkdir(parents=True, exist_ok=False)
     for folder in ["checkpoints", "results"]:
