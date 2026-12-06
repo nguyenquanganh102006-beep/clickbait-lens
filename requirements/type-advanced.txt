@@ -1,4 +1,4 @@
--r requirements-research.txt
+-r ../requirements-research.txt
 transformers==4.51.3
 sentencepiece==0.2.3
 scikit-learn==1.9.1

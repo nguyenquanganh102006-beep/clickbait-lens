@@ -101,13 +101,13 @@ python -m src.detection.multimodal.evaluate_v2 `
   --v2-cache D:\clickbait\cache_v2 `
   --protocol both `
   --experiments T D3.2 TC D3.4 L_TC L_TCI `
-  --out-root D:\clickbait\T3_runs
+  --out-root results/detection-multimodal-v2
 ```
 
 Kết quả được lưu tự động trong thư mục:
 
 ```text
-T3_runs/
+research/detection/multimodal/
 └── results/
     └── detection-multimodal-v2eval-<timestamp>/
 ```
@@ -115,7 +115,7 @@ T3_runs/
 ## 8. Cấu trúc thư mục và lưu ý
 
 ```text
-T3_runs/
+research/detection/multimodal/
 ├── README.md
 └── results/
     └── detection-multimodal-v2eval-<timestamp>/

@@ -1,7 +1,7 @@
 """Ve hinh macro-F1 theo nguon bao (ensemble 3 seed PhoBERT, nguong rieng) tu bang3a.
 
 Chay tu goc repo clickbait-lens:
-    python nop_bai_Nam/results/3_deep_learning/gd6/scripts/fig_cross_domain.py
+    python research/type-classification/transformer/results/3_deep_learning/gd6/scripts/fig_cross_domain.py
 """
 from pathlib import Path
 
@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-N = Path("nop_bai_Nam")
+N = Path("research/type-classification/transformer")
 d = pd.read_csv(N / "results/3_deep_learning/gd6/cross_domain/bang3a_theo_nguon_bao.csv")
 d = d.sort_values("macro_F1")
 color = ["#c4572f" if v > 0.5 else "#3b6ea5" for v in d["ti_le_v41"]]

@@ -1,5 +1,5 @@
 # Dependency bổ sung cho NV2 (Detection Text-DL), kế thừa core và khóa phiên bản giống ref-code-ban.
--r requirements-research.txt
+-r ../requirements-research.txt
 transformers==4.51.3
 sentencepiece==0.2.3
 scikit-learn==1.9.1

@@ -35,7 +35,7 @@ from report_type_nv1 import BLUE, ORANGE, SHORT, dataset_tag, fmt, latest_runs  
 from type_nv1_insights import _plt  # noqa: E402
 
 OUT = ROOT / "docs/type_classification/nv1"
-NV2_DIR = "nop_bai_Nam/results/3_deep_learning"
+NV2_DIR = "research/type-classification/transformer/results/3_deep_learning"
 NV2_RUNS = {  # run group -> (label, seeds)
     "t2_1_phobert_title": ("T2.1 PhoBERT đóng băng, chỉ tiêu đề", ["s42"]),
     "t2_1_phobert": ("T2.1 PhoBERT đóng băng, tiêu đề + nội dung", ["s42"]),

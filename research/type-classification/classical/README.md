@@ -4,7 +4,7 @@ Kết quả GĐ5 và GĐ6 trên **data v2.0** (`data_v2.csv`, 52.620 bài đạt
 Folder này **không chứa dữ liệu** (bài báo, tiêu đề, nhãn từng bài, xác suất từng bài).
 
 ```
-nop_bai_Tuan/
+research/type-classification/classical/
 └── results/runs_T1/<experiment_key>/   14 run GĐ5 (T1.0–T1.5), mỗi run:
     ├── config.yaml          cấu hình chung + cấu hình riêng của thí nghiệm, run_id
     ├── metrics.json         siêu tham số chọn theo OOF, macro AUPRC OOF, chỉ số validation

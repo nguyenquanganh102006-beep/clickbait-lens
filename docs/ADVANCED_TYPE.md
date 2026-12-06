@@ -5,7 +5,7 @@ Code chạy trên nhánh Type với dataset v1.0 đã khóa. Dùng chung manifes
 Lượt sàng lọc dùng multilingual E5-small cho văn bản và SigLIP-base patch16-224 cho ảnh. Cả hai được khóa revision. Dùng tối đa 3 chunk x 192 token, overlap 32, giữ đầu và cuối rồi chọn đoạn còn lại theo độ khớp từ vựng với tiêu đề. Encoder chạy frozen, cache FP16 theo shard 512 bài. Chạy lại bỏ qua shard đã ghi và có ID khớp. Cache văn bản và ảnh tách riêng để thử mô hình text trước.
 
 ```powershell
-python -m pip install -r requirements-type-advanced.txt
+python -m pip install -r requirements/type-advanced.txt
 python scripts/run_advanced_type.py --dataset-root ../../data_pr/dataset_v1.0 --device cuda
 ```
 

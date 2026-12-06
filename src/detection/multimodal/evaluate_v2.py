@@ -6,7 +6,7 @@ transfer  train on v1 train, early-stop and pick the threshold on v1 validation,
 retrain   train on v2 train, validate on v2 validation, score v2 test (the v2 split).
 
     python -m src.detection.multimodal.evaluate_v2 --config configs/detection_multimodal.yaml \
-        --v1-cache <cache_by_split> --v2-cache <cache_v2> --protocol both --out-root <T3_runs>
+        --v1-cache <cache_by_split> --v2-cache <cache_v2> --protocol both --out-root <output_directory>
 """
 
 import argparse

@@ -2,7 +2,7 @@
 
 Chi doc file co san (probs_*.csv, metrics.json cua runs_T2 + data/input/data_v2.csv de lay nguon bao, chuyen muc).
 Chay tu goc repo clickbait-lens:
-    python nop_bai_Nam/results/3_deep_learning/gd6/scripts/gd6_eval.py . nop_bai_Nam/results/3_deep_learning/gd6
+    python research/type-classification/transformer/results/3_deep_learning/gd6/scripts/gd6_eval.py . research/type-classification/transformer/results/3_deep_learning/gd6
 Output: danh_gia_day_du/bang1-2, cross_domain/bang3a-e, explainability/tuong_quan_tu_tieu_de.csv
 """
 import json
@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(sys.argv[1])
-RES = ROOT / "nop_bai_Nam/results/3_deep_learning"
+RES = ROOT / "research/type-classification/transformer/results/3_deep_learning"
 BASE = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "out_gd6"
 OUT_A, OUT_B, OUT_C = BASE / "danh_gia_day_du", BASE / "cross_domain", BASE / "explainability"
 for _d in (OUT_A, OUT_B, OUT_C):

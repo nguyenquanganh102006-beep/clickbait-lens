@@ -65,7 +65,7 @@ Ví dụ Windows PowerShell. Có thể dùng môi trường nghiên cứu đã c
 
 ```powershell
 $py = ".\.venv-demo\Scripts\python.exe"
-& $py -m pip install -r requirements-type-advanced.txt -r demo/requirements.txt py_vncorenlp==0.1.4
+& $py -m pip install -r requirements/type-advanced.txt -r demo/requirements.txt py_vncorenlp==0.1.4
 & $py -m demo.service serve
 ```
 
@@ -89,6 +89,23 @@ Khi đã thấy bài và dự đoán trong dashboard, chạy thường trực:
 ```
 
 Nếu môi trường có PyTorch CUDA, đổi `--device cpu` thành `--device cuda`. Nếu artifact nằm ở đường dẫn khác, truyền `--models <models.joblib>` và `--type-receipt <frozen.json>`. `live` thu bài mới, `backfill` quét bài lịch sử năm 2026 và `both` chạy cả hai. Có thể thêm `--source tenmien.vn` để thử một nguồn. Dừng bằng Ctrl+C và chạy lại để tiếp tục hàng đợi SQLite. Chạy một worker cho mỗi database.
+
+## Cấu trúc thư mục
+
+| Thư mục | Nội dung |
+| --- | --- |
+| `src/`, `scripts/`, `tests/` | Mã dùng chung, lệnh chạy và kiểm thử. |
+| `demo/` | Dashboard, worker thu thập và suy luận, hướng dẫn vận hành. |
+| `config/`, `prompts/` | Schema, taxonomy và prompt của công cụ gán nhãn. |
+| `configs/`, `requirements/` | Cấu hình và thư viện bổ sung cho từng hướng thực nghiệm. |
+| `data/`, `docs/`, `notebooks/` | Manifest, tài liệu chung và notebook dùng với mã trong repo. |
+| `research/` | Báo cáo, notebook và kết quả bàn giao theo tác vụ. |
+
+### Báo cáo và kết quả bàn giao
+
+- Detection: [học máy truyền thống](research/detection/classical/), [học sâu văn bản](docs/DETECTION_TEXT_DL_REPORT.md) và [đa phương thức](research/detection/multimodal/).
+- Type: [học máy truyền thống](research/type-classification/classical/), [Transformer](research/type-classification/transformer/) và [tối ưu V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md).
+- Consistency: [báo cáo xây dựng mô hình tiêu đề–ảnh](research/consistency/title-image/REPORT_branch3_title_image_phase5_model_building_v2.md) và [báo cáo đánh giá](research/consistency/title-image/REPORT_branch3_title_image_phase6_evaluation_v2.md).
 
 ## Dữ liệu và kết quả
 

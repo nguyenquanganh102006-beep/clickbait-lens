@@ -5,7 +5,7 @@ Nên đọc theo thứ tự: **`00_Bao_cao_tong.md`** (tóm tắt và kết lu�
 Folder này **không chứa dữ liệu** (bài báo, ảnh, nhãn). Chỉ có báo cáo, notebook đã chạy, kết quả, hình và checkpoint.
 
 ```
-nop_bai_Nam/
+research/type-classification/transformer/
 ├── 00_Bao_cao_tong.md                  Báo cáo tổng: kết quả nổi bật, kết luận cả 3 phần
 ├── 01_Cao_text_va_tien_xu_ly.md        Báo cáo con: cào văn bản + tiền xử lý
 ├── 02_Cao_anh_va_tien_xu_ly.md         Báo cáo con: cào ảnh + tiền xử lý
