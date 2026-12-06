@@ -823,7 +823,7 @@ sách rà soát nhãn 17.590 cặp cho bước gold; phát hiện thiên lệch 
 
 ## 15. Tái lập
 
-Ngoài `requirements-research-dev.txt` (đủ cho test/CI), script huấn luyện và báo cáo cần thêm:
+Ngoài `requirements/research-dev.txt` (đủ cho test/CI), script huấn luyện và báo cáo cần thêm:
 
 ```bash
 python -m pip install catboost==1.2.10 matplotlib==3.10.8 transformers==4.57.6
@@ -844,7 +844,7 @@ python -m pytest tests/research -q
 Thời gian trên CPU: đặc trưng + embedding 1 giờ 28 phút; huấn luyện 14 cấu hình 4 giờ 24 phút; báo cáo, phân tích,
 GĐ6 khoảng 40 phút; chấm test 2 phút 30 giây. Để chạy được trên CPU: embedding tính một lần rồi cache, 5 nhãn (hoặc 5 chuỗi) fit song song bằng
 joblib, lưới C giữ 2–3 giá trị. Để không trộn kết quả của hai phiên bản dữ liệu: `run_id` chứa `v2-0`,
-`metrics.json` ghi `dataset_version`, script báo cáo chỉ đọc run đúng phiên bản. Artifact mỗi run theo `docs/RESEARCH_CONTRACTS.md` (ngoài Git):
+`metrics.json` ghi `dataset_version`, script báo cáo chỉ đọc run đúng phiên bản. Artifact mỗi run theo `docs/research/RESEARCH_CONTRACTS.md` (ngoài Git):
 `experiments/<run_id>/`, `results/<run_id>/{metrics.json, predictions.jsonl, oof_probs.npy, val_probs.npy}`,
 `checkpoints/<run_id>/{model.joblib, provenance.json}`; `run_id` có dạng
 `type_classification__<model>__v2-0__s20261124__<thời điểm>__<hash>`.

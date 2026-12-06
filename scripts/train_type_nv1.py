@@ -8,7 +8,7 @@ Protocol per experiment:
      the grid point with the best OOF macro AUPRC is kept (threshold-free selection).
   2. Thresholds (fixed / global / per-label) are fit on the OOF probabilities of that point.
   3. Refit on all of train, predict VALIDATION once, score with the OOF thresholds.
-The test split is never read here (scripts/type_nv1_test.py scores it once). Artifacts follow docs/RESEARCH_CONTRACTS.md.
+The test split is never read here (scripts/type_nv1_test.py scores it once). Artifacts follow docs/research/RESEARCH_CONTRACTS.md.
 """
 
 import argparse

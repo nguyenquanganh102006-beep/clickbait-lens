@@ -36,7 +36,7 @@ sh scripts/run_unix.sh
 
 Mở <http://127.0.0.1:8501>. Trong **Kết nối AI**, chọn Gemini hoặc OpenAI, chọn model có hỗ trợ ảnh và đầu ra có cấu trúc rồi nhập key. Trong **Gán nhãn đa phương thức**, chọn CSV và thư mục ảnh. CSV cần các cột `article_id`, `title`, `content`, `image_path`. Nếu `image_path` là `images/a_1.jpg`, chọn thư mục gốc chứa `images/`. Chạy thử vài bài, kiểm tra bằng chứng và hàng chờ review, rồi tải CSV kết quả. Chế độ mô phỏng dùng để thử giao diện.
 
-Luồng rà kỹ v4.1 ghi nhãn Detection, năm Type và ba quan hệ TC/TI/IC. Hai lượt đánh giá được dùng để lấy đồng thuận theo từng target, có thể thêm lượt phân xử. Giữ Unknown khi thiếu căn cứ và dùng `label_mask_json` để biết trường nào có thể sử dụng. Xem [hướng dẫn gán nhãn](docs/LABELER.md) và [quy trình kiểm tra](docs/ANNOTATION.md).
+Luồng rà kỹ v4.1 ghi nhãn Detection, năm Type và ba quan hệ TC/TI/IC. Hai lượt đánh giá được dùng để lấy đồng thuận theo từng target, có thể thêm lượt phân xử. Giữ Unknown khi thiếu căn cứ và dùng `label_mask_json` để biết trường nào có thể sử dụng. Xem [hướng dẫn gán nhãn](docs/labeling/LABELER.md) và [quy trình kiểm tra](docs/labeling/ANNOTATION.md).
 
 ### Worker Gemini
 
@@ -53,7 +53,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py scripts/run_gemini_autonomous.py --csv D:/datasets/clean_final/data.csv --image-root D:/datasets/clean_final --contributor "Nguyễn Minh Tuấn" --destination D:/datasets/clean_final/data_tuan_labeled.csv
 ```
 
-Luồng hàng loạt mặc định dùng một lượt mỗi bài. Nó lưu checkpoint, giữ kết quả đã ghi khi hết quota và tiếp tục từ checkpoint ở lần sau. Tiến độ mặc định ở `data/output/tuan_run/`. Dùng một worker ghi vào cùng thư mục chạy. Xem [tham số, checkpoint và cách đổi model](docs/GEMINI_AUTONOMOUS.md).
+Luồng hàng loạt mặc định dùng một lượt mỗi bài. Nó lưu checkpoint, giữ kết quả đã ghi khi hết quota và tiếp tục từ checkpoint ở lần sau. Tiến độ mặc định ở `data/output/tuan_run/`. Dùng một worker ghi vào cùng thư mục chạy. Xem [tham số, checkpoint và cách đổi model](docs/labeling/GEMINI_AUTONOMOUS.md).
 
 ## Dashboard demo
 
@@ -73,7 +73,7 @@ Mở <http://127.0.0.1:8765/>. SQLite mặc định ở `data/local/clickbait-de
 
 ### Bật worker thu thập và suy luận
 
-Chuẩn bị bundle `models.joblib` của Detection/Consistency và receipt ensemble Type V2 (`frozen.json`) cùng các checkpoint, config và tệp mà receipt tham chiếu. Máy chạy cần Java, VnCoreNLP, bộ PhoBERT cục bộ và SigLIP đúng revision trong bộ nhớ đệm. Receipt và config hiện có thể chứa đường dẫn tuyệt đối. Khi chuyển máy, đặt artifact và xuất lại receipt/config theo đường dẫn cục bộ, giữ nguyên mô hình và ngưỡng, rồi xác minh lại checksum. Xem [chuẩn bị bundle](demo/README.md) và [tái lập mô hình V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md).
+Chuẩn bị bundle `models.joblib` của Detection/Consistency và receipt ensemble Type V2 (`frozen.json`) cùng các checkpoint, config và tệp mà receipt tham chiếu. Máy chạy cần Java, VnCoreNLP, bộ PhoBERT cục bộ và SigLIP đúng revision trong bộ nhớ đệm. Receipt và config hiện có thể chứa đường dẫn tuyệt đối. Khi chuyển máy, đặt artifact và xuất lại receipt/config theo đường dẫn cục bộ, giữ nguyên mô hình và ngưỡng, rồi xác minh lại checksum. Xem [chuẩn bị bundle](demo/README.md) và [tái lập mô hình V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md).
 
 Mở PowerShell thứ hai tại gốc repo và đặt lại `$py`. Chạy một chu kỳ trước để xác nhận đủ artifact:
 
@@ -98,19 +98,19 @@ Nếu môi trường có PyTorch CUDA, đổi `--device cpu` thành `--device cu
 | `demo/` | Dashboard, worker thu thập và suy luận, hướng dẫn vận hành. |
 | `config/`, `prompts/` | Schema, taxonomy và prompt của công cụ gán nhãn. |
 | `configs/`, `requirements/` | Cấu hình và thư viện bổ sung cho từng hướng thực nghiệm. |
-| `data/`, `docs/`, `notebooks/` | Manifest, tài liệu chung và notebook dùng với mã trong repo. |
+| `data/`, `docs/`, `notebooks/` | Manifest, [mục lục tài liệu](docs/README.md) và notebook dùng với mã trong repo. |
 | `research/` | Báo cáo, notebook và kết quả bàn giao theo tác vụ. |
 
 ### Báo cáo và kết quả bàn giao
 
-- Detection: [học máy truyền thống](research/detection/classical/), [học sâu văn bản](docs/DETECTION_TEXT_DL_REPORT.md) và [đa phương thức](research/detection/multimodal/).
-- Type: [học máy truyền thống](research/type-classification/classical/), [Transformer](research/type-classification/transformer/) và [tối ưu V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md).
+- Detection: [học máy truyền thống](research/detection/classical/), [học sâu văn bản](docs/detection/DETECTION_TEXT_DL_REPORT.md) và [đa phương thức](research/detection/multimodal/).
+- Type: [học máy truyền thống](research/type-classification/classical/), [Transformer](research/type-classification/transformer/) và [tối ưu V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md).
 - Consistency: [báo cáo xây dựng mô hình tiêu đề–ảnh](research/consistency/title-image/REPORT_branch3_title_image_phase5_model_building_v2.md) và [báo cáo đánh giá](research/consistency/title-image/REPORT_branch3_title_image_phase6_evaluation_v2.md).
 
 ## Dữ liệu và kết quả
 
-- [Quy ước dữ liệu và thực nghiệm](docs/RESEARCH_CONTRACTS.md) trình bày manifest, split, checkpoint và định dạng dự đoán.
-- [Đối chứng và kết quả Type V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md) có lệnh chuẩn bị snapshot, huấn luyện, khóa ngưỡng và chấm trên split chung.
+- [Quy ước dữ liệu và thực nghiệm](docs/research/RESEARCH_CONTRACTS.md) trình bày manifest, split, checkpoint và định dạng dự đoán.
+- [Đối chứng và kết quả Type V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md) có lệnh chuẩn bị snapshot, huấn luyện, khóa ngưỡng và chấm trên split chung.
 - [Dashboard và các mô hình demo](demo/README.md) ghi cấu hình, chỉ số và cách chạy worker.
 - Bài báo, ảnh, checkpoint, receipt có đường dẫn máy, SQLite vận hành và API key được quản lý ngoài Git. Dùng các artifact tin cậy từ kho nội bộ của nhóm.
 - Kết quả pseudo-test đo độ khớp với nhãn tham chiếu. Điểm selection và điểm test được ghi riêng trong từng báo cáo.

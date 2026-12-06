@@ -77,7 +77,7 @@ AP từng nhãn (test):
 | T2.4 Focal | 0,682 | 0,607 | 0,620 | 0,649 | 0,178 |
 | Ensemble 3 seed | 0,684 | 0,608 | 0,627 | 0,645 | 0,175 |
 
-![AP theo nhãn](figures/fig_ap_heatmap.png)
+![AP theo nhãn](../figures/fig_ap_heatmap.png)
 
 ## 4. Phân tích từng thí nghiệm
 
@@ -135,7 +135,7 @@ Ngưỡng tối ưu của BCE thấp hơn nhiều so với 0,5 (seed 42: curiosi
 emotional 0,36, question 0,24, misleading 0,13), phản ánh việc BCE đánh giá thấp xác suất nhãn hiếm.
 Với Focal các ngưỡng gần 0,5 hơn (0,39–0,48).
 
-![So sánh chiến lược ngưỡng](figures/fig_thresholds.png)
+![So sánh chiến lược ngưỡng](../figures/fig_thresholds.png)
 
 - **Điểm mạnh:** +0,07 macro-F1 mà không cần huấn luyện lại; giảm độ lệch giữa các seed từ ±0,011 xuống ±0,003;
   ngưỡng chỉ học trên validation nên không rò rỉ nhãn test.
@@ -220,7 +220,7 @@ Trong dữ liệu, bài không clickbait luôn có 5 type = 0. Mô hình type (h
 | T2.4 Focal | 0,559 | 0,349 |
 | Ensemble 3 seed | 0,558 | 0,384 |
 
-![mAP theo prompt version](figures/fig_prompt_version.png)
+![mAP theo prompt version](../figures/fig_prompt_version.png)
 
 Mọi mô hình kém hơn ~0,18 mAP trên phần `v4.1`, tức là **trên báo chính thống**: ở đó clickbait hiếm
 (test chỉ có 43 / 8 / 8 / 22 / 30 mẫu dương cho 5 type) và kín đáo hơn, nên AP vừa thấp vừa dao động mạnh

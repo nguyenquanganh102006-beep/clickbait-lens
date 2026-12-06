@@ -262,7 +262,7 @@ Cải tiến so với gợi ý trong plan (plan chỉ nêu T1.1–T1.5):
 
 ## 12. Tái lập
 
-Ngoài `requirements-research-dev.txt` (đủ cho test/CI), script huấn luyện và báo cáo cần thêm:
+Ngoài `requirements/research-dev.txt` (đủ cho test/CI), script huấn luyện và báo cáo cần thêm:
 
 ```bash
 python -m pip install catboost==1.2.10 matplotlib==3.10.8 transformers==4.57.6
@@ -274,7 +274,7 @@ python scripts/type_nv1_insights.py --dataset-root ../data_pr/dataset_v1.0 --cac
 python -m pytest tests/research -q
 ```
 
-Artifact mỗi run theo `docs/RESEARCH_CONTRACTS.md` (ngoài Git): `experiments/<run_id>/{config.yaml, run.json,
+Artifact mỗi run theo `docs/research/RESEARCH_CONTRACTS.md` (ngoài Git): `experiments/<run_id>/{config.yaml, run.json,
 events.jsonl}`, `results/<run_id>/{metrics.json, predictions.jsonl, oof_probs.npy, val_probs.npy}`,
 `checkpoints/<run_id>/{model.joblib, provenance.json}` (mô hình sklearn; chỉ nạp file tin cậy). Bảng số liệu đầy đủ:
 `results_tables.md`, `nv1/eda.json`.

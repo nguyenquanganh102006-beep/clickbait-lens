@@ -16,10 +16,10 @@ def test_release_archive_contains_app_and_excludes_local_data_and_runtime(tmp_pa
         assert manifest["version"] == "4.1.0"
 
     assert "app.py" in names
-    assert "docs/ANNOTATION.md" in names
+    assert "docs/labeling/ANNOTATION.md" in names
     assert "config/annotation_response.schema.json" in names
     assert "src/labeling/quality.py" in names
-    assert {"prompts/multimodal.md", "prompts/review.md", "docs/ANNOTATION.md"} <= names
+    assert {"prompts/multimodal.md", "prompts/review.md", "docs/labeling/ANNOTATION.md"} <= names
     assert "data/input/.gitkeep" in names
     assert not any(name.startswith(".venv/") or "/__pycache__/" in name for name in names)
     assert not any(name.startswith("state/") and not name.endswith(".gitkeep") for name in names)

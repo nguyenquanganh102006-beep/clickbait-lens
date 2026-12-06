@@ -4,7 +4,7 @@
 **Dataset:** `dataset_v1.0` (`seed = 20261124`, 28,042 bài báo, 21 nguồn báo tiếng Việt, 27,729 leakage groups)  
 **Phân chia cố định:** `train = 19,629` | `validation = 4,206` | `test = 4,207` (Class 0: 61.14%, Class 1: 38.86%)  
 **Phần cứng thực nghiệm:** Google Colab NVIDIA Tesla T4 (15 GB VRAM), FP16 mixed precision  
-**Mã nguồn & Cấu hình:** [`src/detection/text_dl/`](../src/detection/text_dl/), [`configs/detection_text_dl.yaml`](../configs/detection_text_dl.yaml), [`notebooks/colab_detection_d2.ipynb`](../notebooks/colab_detection_d2.ipynb)
+**Mã nguồn & Cấu hình:** [`src/detection/text_dl/`](../../src/detection/text_dl/), [`configs/detection_text_dl.yaml`](../../configs/detection_text_dl.yaml), [`notebooks/colab_detection_d2.ipynb`](../../notebooks/colab_detection_d2.ipynb)
 
 ---
 
@@ -58,9 +58,9 @@ Tất cả mô hình đều dùng chung `data_seed = 20261124`, `train_seed = 42
 | 12 | `me5-d2-4` | `D2.4` Dual | `multilingual-e5-base` | `head_tail` (P2) | 0.7729 | **0.7779** | 0.7385 | 0.7954 | 0.8643 | 0.40 | 52.73 | 5,741 | 8.72 | 507.6 |
 | 13 | **`xlmr-d2-5-attn`** | **`D2.5` Chunk** | `xlm-roberta-base` | **`chunking` (P3)** | 0.7806 | **0.7843** | 0.7429 | 0.7993 | 0.8658 | 0.45 | 71.16 | 5,868 | 18.66 | 1,028.6 |
 
-*Dữ liệu gốc dạng bảng:* [`docs/figures/detection_text_dl/comparison_summary.csv`](figures/detection_text_dl/comparison_summary.csv).
+*Dữ liệu gốc dạng bảng:* [`docs/detection/figures/comparison_summary.csv`](figures/detection_text_dl/comparison_summary.csv).
 
-![Validation Macro-F1 Across 13 Runs](figures/detection_text_dl/1_experiments_macro_f1.png)
+![Validation Macro-F1 Across 13 Runs](figures/1_experiments_macro_f1.png)
 
 ---
 
@@ -102,7 +102,7 @@ So sánh có kiểm soát trên cùng backbone `FacebookAI/xlm-roberta-base`:
 | **P4b** RPR Dense (`E5`) | D2.3 | **0.7844** | **+0.63%** | **0.7468** | 0.7944 | **26.65** | 5,336 | 6.74 | 478.0 |
 | **P3** Chunking (`Title-Guided Attn`) | D2.5 | 0.7843 | **+0.62%** | 0.7429 | **0.7993** | 71.16 *(2.7×)* | 5,868 | 18.66 *(2.8×)* | **1,028.6** |
 
-![Performance vs Compute Cost Tradeoff](figures/detection_text_dl/2_cost_tradeoff.png)
+![Performance vs Compute Cost Tradeoff](figures/2_cost_tradeoff.png)
 
 **Phân tích đánh đổi chi phí & độ dài bài báo:**
 
@@ -116,7 +116,7 @@ So sánh có kiểm soát trên cùng backbone `FacebookAI/xlm-roberta-base`:
 | **`xlmr-d2-3-p4b`** | **`rpr_e5` (512)** | **0.7362** | 0.7892 | 0.7756 | 0.7451 |
 | **`xlmr-d2-5-attn`** | **`chunking` (5×384)** | 0.6905 | 0.7872 | 0.7765 | **0.7780** |
 
-![Macro-F1 by Content Word Length](figures/detection_text_dl/3_length_bucket_analysis.png)
+![Macro-F1 by Content Word Length](figures/3_length_bucket_analysis.png)
 
 * **P1 (`head_only`) kém nhất** (`0.7781`) vì bỏ mất đoạn kết bài — nơi các bài báo giật tít thường mới tiết lộ sự thật hoặc câu trả lời bị che giấu ở tiêu đề.
 * **P2 (`head_tail`) là giải pháp đơn giản, thực dụng nhất:** Chỉ cần giữ 70% đầu + 30% cuối đã tăng **+0.48%** trên XLM-R mà không tốn thêm 1 ms latency hay 1 MB VRAM nào; khi kết hợp với `PhoBERT-v2` tạo ra mô hình tốt nhất toàn cục (`0.7887`).
@@ -146,7 +146,7 @@ So sánh có kiểm soát trên cùng backbone `FacebookAI/xlm-roberta-base`:
 
 ### 5.2. Phân tích Lỗi theo Loại Clickbait & Theo 21 Nguồn Báo (Validation)
 
-![Best Model Diagnostics: Clickbait Type Recall & Per-Source Macro-F1](figures/detection_text_dl/4_best_model_diagnostics.png)
+![Best Model Diagnostics: Clickbait Type Recall & Per-Source Macro-F1](figures/4_best_model_diagnostics.png)
 
 * **Theo 5 loại Clickbait (Recall trên bài dương tính, multi-label):**
   * Dễ nhận diện nhất là các dạng có dấu hiệu ngôn ngữ trực diện ở tiêu đề: **`question_based` (80.08%, `n=236`)**, **`curiosity_gap` (79.09%, `n=861`)**, `emotional_bait` (76.22%, `n=513`), `exaggeration` (75.66%, `n=752`).

@@ -1,5 +1,5 @@
 # Tested on Windows with Python 3.13.
-# Browser checks use requirements-dev.txt separately.
+# Browser checks use requirements/labeler-dev.txt separately.
 altair==6.3.0
 annotated-types==0.8.0
 anyio==4.15.1

@@ -21,8 +21,9 @@ ROOT_FILES = (
     "pyproject.toml",
     "README.md",
     "requirements.txt",
+    "requirements-research.txt",
     "requirements-lock.txt",
-    "requirements-dev.txt",
+    "requirements/labeler-dev.txt",
     "CHAY_UNG_DUNG.bat",
 )
 PACKAGE_DIRS = ("src", "config", "prompts", "scripts", "tests", "docs")

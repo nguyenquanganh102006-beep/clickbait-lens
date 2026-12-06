@@ -1,4 +1,4 @@
-# Extra dependencies for src/detection/multimodal (add to requirements-research-dev.txt for CI).
+# Extra dependencies for src/detection/multimodal (add to requirements/research-dev.txt for CI).
 # Pin to the versions recorded in experiments/<run_id>/run.json before the official run.
 scikit-learn
 transformers
