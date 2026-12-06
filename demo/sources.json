@@ -1,0 +1,53 @@
+{
+  "dataset": [
+    "phunuvietnam.vn",
+    "nhandan.vn",
+    "baochinhphu.vn",
+    "afamily.vn",
+    "kenh14.vn",
+    "soha.vn",
+    "cafef.vn",
+    "eva.vn",
+    "dantri.com.vn",
+    "thanhnien.vn",
+    "tienphong.vn",
+    "tuoitre.vn",
+    "vietnamnet.vn",
+    "vnexpress.net",
+    "znews.vn",
+    "giadinh.suckhoedoisong.vn",
+    "suckhoedoisong.vn",
+    "nguoiduatin.vn",
+    "baotintuc.vn",
+    "saostar.vn",
+    "docnhanh.vn",
+    "tiim.com.vn",
+    "yan.vn"
+  ],
+  "exploration": [
+    "vgt.vn",
+    "phunuvagiadinh.vn",
+    "tintuconline.com.vn",
+    "gamek.vn",
+    "2sao.vn",
+    "ngoisao.vn",
+    "phunutoday.vn",
+    "tiepthigiadinh.vn",
+    "genk.vn",
+    "ngoisao.vnexpress.net"
+  ],
+  "feeds": {
+    "vnexpress.net": [
+      "/rss/tin-moi-nhat.rss"
+    ],
+    "tuoitre.vn": [
+      "/rss/tin-moi-nhat.rss"
+    ],
+    "thanhnien.vn": [
+      "/rss/home.rss"
+    ],
+    "dantri.com.vn": [
+      "/rss/home.rss"
+    ]
+  }
+}

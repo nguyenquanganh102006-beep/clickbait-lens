@@ -1,4 +1,4 @@
-﻿"""Build the NV1 feature cache once (outside Git): handcrafted features + sentence embeddings.
+"""Build the NV1 feature cache once (outside Git): handcrafted features + sentence embeddings.
 
   python scripts/type_nv1_features.py --dataset-root ../data_pr/dataset_v1.0 --out ../data_pr/nv1_cache
 
@@ -97,4 +97,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

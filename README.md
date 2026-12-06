@@ -1,23 +1,99 @@
-# Clickbait Detection NV1 trên dữ liệu v2
+# Clickbait Lens
 
-Phan Trung Kiên · Kết quả GĐ5
+Clickbait Lens phân tích bài báo tiếng Việt theo ba tác vụ: phát hiện clickbait, phân loại năm kiểu clickbait và kiểm tra tính nhất quán giữa tiêu đề, thân bài và ảnh. Kho này chứa công cụ gán nhãn, code nghiên cứu và dashboard demo.
 
-Đánh giá ngoài fold trên 36.834 bài thuộc train v2. Ba fold giữ các bài cùng nhóm trong cùng fold. Nhãn tham chiếu do AI tạo và đang chờ người kiểm duyệt.
+| Muốn làm gì | Chạy hoặc xem ở đâu |
+| --- | --- |
+| Gán nhãn bằng giao diện Streamlit | [Công cụ gán nhãn](#công-cụ-gán-nhãn) · cổng 8501 |
+| Chạy gán nhãn hàng loạt bằng Gemini | [Worker Gemini](#worker-gemini) |
+| Xem bài và dự đoán của mô hình | [Dashboard demo](#dashboard-demo) · cổng 8765 |
+| Tái lập thực nghiệm | [Dữ liệu và kết quả](#dữ-liệu-và-kết-quả) |
 
-| Mô hình | Macro-F1 | F1 Clickbait | Accuracy |
-|---|---:|---:|---:|
-| tfidf_title_content_handcrafted_lr | 0.7791 | 0.6820 | 0.8219 |
-| tfidf_title_content_lr | 0.7670 | 0.6667 | 0.8102 |
-| tfidf_title_content_svm | 0.7639 | 0.6613 | 0.8085 |
-| tfidf_title_svm | 0.7587 | 0.6551 | 0.8031 |
-| tfidf_title_lr | 0.7579 | 0.6582 | 0.7990 |
-| lsa_title_content_lr | 0.7551 | 0.6481 | 0.8018 |
-| sentence_miniLM_title_content_lr | 0.7505 | 0.6385 | 0.8006 |
-| handcrafted_catboost | 0.7342 | 0.6142 | 0.7884 |
-| majority | 0.4205 | 0.0000 | 0.7257 |
+## Lấy mã nguồn
 
-Bảng CSV kèm theo có thêm precision, recall và ma trận nhầm lẫn. Đánh giá trên validation và test thuộc GĐ6.
+Chạy các lệnh từ thư mục gốc repo. Python 3.11 trở lên cho công cụ gán nhãn. Với dashboard và worker suy luận, dùng môi trường Python 3.12 có PyTorch tương thích phần cứng.
 
-## Chạy lại
+```powershell
+git clone --branch main https://github.com/nguyenquanganh102006-beep/clickbait-lens.git
+cd clickbait-lens
+```
 
-Lấy data_v2.csv và splits/train.csv bản v2 từ kho dữ liệu nhóm. Đặt notebook trong thư mục chứa hai đường dẫn này hoặc trong một thư mục con trực tiếp. Chọn DATASET_VERSION = "v2" và điền mô hình cần chạy vào RUN_MODELS. Xem yêu cầu thư viện trong từng mục của notebook.
+## Công cụ gán nhãn
+
+**Windows (PowerShell)**
+
+```powershell
+.\scripts\setup_windows.bat
+.\scripts\run_windows.bat
+```
+
+**macOS hoặc Linux**
+
+```sh
+sh scripts/setup_unix.sh
+sh scripts/run_unix.sh
+```
+
+Mở <http://127.0.0.1:8501>. Trong **Kết nối AI**, chọn Gemini hoặc OpenAI, chọn model có hỗ trợ ảnh và đầu ra có cấu trúc rồi nhập key. Trong **Gán nhãn đa phương thức**, chọn CSV và thư mục ảnh. CSV cần các cột `article_id`, `title`, `content`, `image_path`. Nếu `image_path` là `images/a_1.jpg`, chọn thư mục gốc chứa `images/`. Chạy thử vài bài, kiểm tra bằng chứng và hàng chờ review, rồi tải CSV kết quả. Chế độ mô phỏng dùng để thử giao diện.
+
+Luồng rà kỹ v4.1 ghi nhãn Detection, năm Type và ba quan hệ TC/TI/IC. Hai lượt đánh giá được dùng để lấy đồng thuận theo từng target, có thể thêm lượt phân xử. Giữ Unknown khi thiếu căn cứ và dùng `label_mask_json` để biết trường nào có thể sử dụng. Xem [hướng dẫn gán nhãn](docs/LABELER.md) và [quy trình kiểm tra](docs/ANNOTATION.md).
+
+### Worker Gemini
+
+Sau khi cài tool, trên Windows chạy:
+
+```powershell
+.\scripts\run_gemini_autonomous.bat
+```
+
+Nhập API key ở lời nhắc ẩn. Cấu hình mặc định đọc `../data_pr/clean_final/data.csv` và ảnh tương ứng, lọc bài của Nguyễn Minh Tuấn rồi ghi `../data_pr/clean_final/data_tuan_labeled.csv`. Với bố cục khác, chạy script Python trực tiếp và đặt đường dẫn cùng người thu thập:
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py scripts/run_gemini_autonomous.py --csv D:/datasets/clean_final/data.csv --image-root D:/datasets/clean_final --contributor "Nguyễn Minh Tuấn" --destination D:/datasets/clean_final/data_tuan_labeled.csv
+```
+
+Luồng hàng loạt mặc định dùng một lượt mỗi bài. Nó lưu checkpoint, giữ kết quả đã ghi khi hết quota và tiếp tục từ checkpoint ở lần sau. Tiến độ mặc định ở `data/output/tuan_run/`. Dùng một worker ghi vào cùng thư mục chạy. Xem [tham số, checkpoint và cách đổi model](docs/GEMINI_AUTONOMOUS.md).
+
+## Dashboard demo
+
+Dashboard Flask đọc SQLite và phục vụ lọc bài, thống kê, ghi chú rà soát và xuất CSV. Worker demo là tiến trình riêng: phát hiện URL, thu bài, chạy Detection, Type, Consistency rồi ghi dự đoán. Nó dùng checkpoint cục bộ. Worker Gemini ở mục trước phục vụ gán nhãn dữ liệu nghiên cứu.
+
+### Cài môi trường và mở dashboard
+
+Ví dụ Windows PowerShell. Có thể dùng môi trường nghiên cứu đã cài PyTorch. Nếu cần môi trường riêng, tạo bằng `py -3.12 -m venv .venv-demo`.
+
+```powershell
+$py = ".\.venv-demo\Scripts\python.exe"
+& $py -m pip install -r requirements-type-advanced.txt -r demo/requirements.txt py_vncorenlp==0.1.4
+& $py -m demo.service serve
+```
+
+Mở <http://127.0.0.1:8765/>. SQLite mặc định ở `data/local/clickbait-demo.sqlite3`. Với thư mục mới, dashboard sẽ trống cho đến khi worker ghi bài và dự đoán.
+
+### Bật worker thu thập và suy luận
+
+Chuẩn bị bundle `models.joblib` của Detection/Consistency và receipt ensemble Type V2 (`frozen.json`) cùng các checkpoint, config và tệp mà receipt tham chiếu. Máy chạy cần Java, VnCoreNLP, bộ PhoBERT cục bộ và SigLIP đúng revision trong bộ nhớ đệm. Receipt và config hiện có thể chứa đường dẫn tuyệt đối. Khi chuyển máy, đặt artifact và xuất lại receipt/config theo đường dẫn cục bộ, giữ nguyên mô hình và ngưỡng, rồi xác minh lại checksum. Xem [chuẩn bị bundle](demo/README.md) và [tái lập mô hình V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md).
+
+Mở PowerShell thứ hai tại gốc repo và đặt lại `$py`. Chạy một chu kỳ trước để xác nhận đủ artifact:
+
+```powershell
+$py = ".\.venv-demo\Scripts\python.exe"
+& $py -m demo.service work --mode live --limit 4 --once --device cpu
+```
+
+Khi đã thấy bài và dự đoán trong dashboard, chạy thường trực:
+
+```powershell
+& $py -m demo.service work --mode both --limit 4 --interval 300 --device cpu
+```
+
+Nếu môi trường có PyTorch CUDA, đổi `--device cpu` thành `--device cuda`. Nếu artifact nằm ở đường dẫn khác, truyền `--models <models.joblib>` và `--type-receipt <frozen.json>`. `live` thu bài mới, `backfill` quét bài lịch sử năm 2026 và `both` chạy cả hai. Có thể thêm `--source tenmien.vn` để thử một nguồn. Dừng bằng Ctrl+C và chạy lại để tiếp tục hàng đợi SQLite. Chạy một worker cho mỗi database.
+
+## Dữ liệu và kết quả
+
+- [Quy ước dữ liệu và thực nghiệm](docs/RESEARCH_CONTRACTS.md) trình bày manifest, split, checkpoint và định dạng dự đoán.
+- [Đối chứng và kết quả Type V2](docs/TYPE_V2_OPTIMIZATION_PLAN.md) có lệnh chuẩn bị snapshot, huấn luyện, khóa ngưỡng và chấm trên split chung.
+- [Dashboard và các mô hình demo](demo/README.md) ghi cấu hình, chỉ số và cách chạy worker.
+- Bài báo, ảnh, checkpoint, receipt có đường dẫn máy, SQLite vận hành và API key được quản lý ngoài Git. Dùng các artifact tin cậy từ kho nội bộ của nhóm.
+- Kết quả pseudo-test đo độ khớp với nhãn tham chiếu. Điểm selection và điểm test được ghi riêng trong từng báo cáo.

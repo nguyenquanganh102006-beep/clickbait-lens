@@ -52,6 +52,32 @@ def test_live_snapshot_ignores_incomplete_last_jsonl_line(tmp_path):
     assert publisher.read_lines(path)==[{'complete':1}]
 
 
+def test_direct_leader_review_is_not_fake_consensus_and_guards_input(tmp_path):
+    original,_=sample();aid=original['article_id']
+    run=tmp_path/'run';run.mkdir()
+    (run/'checkpoint.jsonl').write_text(json.dumps({'result':original})+'\n')
+    corrected=dict(original,type_emotional_bait=1,clickbait_label=1,
+                   annotation_raw_is_consensus=False,human_review_status='pending')
+    corrected['annotation_result_hash']=result_hash(corrected)
+    entry=dict(result=corrected,full_body_read=True,actual_image_viewed=True)
+    path=run/'leader_reviewed_checkpoint.jsonl'
+    path.write_text(json.dumps(entry)+'\n')
+    report=publisher.publish(run,tmp_path/'final.csv')
+    assert report['leader_corrected']==1 and report['published']==1
+    row=list(csv.DictReader((tmp_path/'final.csv').open(encoding='utf-8-sig')))[0]
+    assert row['type_emotional_bait']=='1' and row['human_review_status']=='pending'
+    entry['actual_image_viewed']=False
+    path.write_text(json.dumps(entry)+'\n')
+    with pytest.raises(ValueError,match='full text and image'):
+        publisher.publish(run,tmp_path/'final.csv')
+    entry['actual_image_viewed']=True
+    corrected['content']='A changed article body.'
+    corrected['annotation_result_hash']=result_hash(corrected)
+    path.write_text(json.dumps(entry)+'\n')
+    with pytest.raises(ValueError,match='input changed'):
+        publisher.publish(run,tmp_path/'final.csv')
+
+
 def test_canonical_fast_title_is_not_overwritten_by_old_category_vote(tmp_path):
     original,_=sample();aid=original['article_id']
     old=dict(original,title='Category',annotation_status='needs_review')
@@ -66,6 +92,40 @@ def test_canonical_fast_title_is_not_overwritten_by_old_category_vote(tmp_path):
     report=publisher.publish(run,tmp_path/'final.csv')
     rows=list(csv.DictReader((tmp_path/'final.csv').open(encoding='utf-8-sig')))
     assert report['published']==1 and rows[0]['title']=='Actual article headline'
+
+
+def test_independent_full_input_review_is_separate_from_leader_and_retains_uncertainty(tmp_path):
+    original,_=sample();aid=original['article_id'];run=tmp_path/'run';run.mkdir()
+    (run/'checkpoint.jsonl').write_text(json.dumps({'result':original})+'\n')
+    corrected=dict(original,type_curiosity_gap=1,clickbait_label=1,
+                   annotation_raw_is_consensus=False,human_review_status='pending')
+    corrected['annotation_result_hash']=result_hash(corrected)
+    entry=dict(result=corrected,full_body_read=True,actual_image_viewed=True)
+    path=run/'independent_reviewed_checkpoint.jsonl';path.write_text(json.dumps(entry)+'\n')
+    audit=run/'independent_review_audit.jsonl'
+    receipt=dict(article_id=aid,review_status='corrected',full_body_read=True,actual_image_viewed=True,expected_labels={'type_curiosity_gap':1})
+    audit.write_text(json.dumps(receipt)+'\n')
+    report=publisher.publish(run,tmp_path/'final.csv')
+    assert report['published']==1 and report['leader_reviewed']==0
+    assert report['independent_reviewed']==1 and report['total_full_input_reviewed']==1
+    assert report['independent_review_corrected']==1
+    receipt['review_status']='disputed';audit.write_text(json.dumps(receipt)+'\n')
+    assert publisher.publish(run,tmp_path/'final.csv')['published']==0
+    entry['actual_image_viewed']=False;path.write_text(json.dumps(entry)+'\n')
+    with pytest.raises(ValueError,match='full text and image'):
+        publisher.publish(run,tmp_path/'final.csv')
+
+
+def test_reexporting_confirmed_labels_is_not_counted_as_a_label_correction(tmp_path):
+    original,_=sample();run=tmp_path/'run';run.mkdir()
+    (run/'checkpoint.jsonl').write_text(json.dumps({'result':original})+'\n')
+    reviewed=dict(original,annotation_raw_is_consensus=False,human_review_status='pending')
+    reviewed['annotation_result_hash']=result_hash(reviewed)
+    entry=dict(result=reviewed,full_body_read=True,actual_image_viewed=True)
+    (run/'leader_reviewed_checkpoint.jsonl').write_text(json.dumps(entry)+'\n')
+    report=publisher.publish(run,tmp_path/'final.csv')
+    assert report['leader_review_applied']==1 and report['leader_corrected']==0
+    assert report['leader_label_changes']=={}
 
 
 def test_published_checksums_include_empty_columns_from_other_rows(tmp_path):

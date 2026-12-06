@@ -14,6 +14,12 @@ from src.labeling.quality import ReferenceOutput, normalized_output, consensus, 
 from src.labeling.multimodal import grounded_output
 from scripts.run_contributor_batch import atomic_bytes, atomic_json, is_full, load_jsonl, load_leader_audit
 
+LABEL_COLUMNS=['clickbait_label',*('type_'+t for t in TYPES),*RELATIONS]
+
+def changed_labels(before,after):
+    def value(row,key):return '' if row.get(key) is None else str(row.get(key))
+    return [key for key in LABEL_COLUMNS if value(before,key)!=value(after,key)]
+
 
 def read_lines(path):
     if not path.exists(): return []
@@ -101,9 +107,41 @@ def publish(run_dir, destination):
     for item in read_lines(run_dir/'fast_agents_checkpoint.jsonl'):
         agent=item['result'];aid=agent['article_id']
         if aid not in results or not is_full(results[aid]):results[aid]=agent
+    # A full leader review is an explicit AI correction, not a synthetic
+    # second vote. Keep its original result and guard against changed inputs.
+    direct_ids=set();direct_baselines={}
+    for item in read_lines(run_dir/'leader_reviewed_checkpoint.jsonl'):
+        row=item['result'];aid=row['article_id'];original=results.get(aid)
+        if original is None:raise ValueError('Leader review has no original result')
+        if row.get('annotation_result_hash')!=result_hash(row):raise ValueError('Invalid leader review checksum')
+        if not item.get('full_body_read') or not item.get('actual_image_viewed'):
+            raise ValueError('Leader correction requires full text and image review')
+        if any(row.get(k,'')!=original.get(k,'') for k in ('title','lead','content','image_path')):
+            raise ValueError('Leader correction input changed; review the new input')
+        if row.get('annotation_raw_is_consensus') is not False or row.get('human_review_status')!='pending':
+            raise ValueError('Leader AI review must not claim consensus or human gold')
+        direct_baselines.setdefault(aid,original)
+        results[aid]=row;direct_ids.add(aid)
+    direct_changes={aid:changed_labels(original,results[aid]) for aid,original in direct_baselines.items()}
+    peer_review_ids=set();peer_changes={}
+    for item in read_lines(run_dir/'independent_reviewed_checkpoint.jsonl'):
+        row=item['result'];aid=row['article_id'];original=results.get(aid)
+        if aid in direct_ids:continue
+        if original is None or row.get('annotation_result_hash')!=result_hash(row):
+            raise ValueError('Invalid independent review result')
+        if item.get('full_body_read') is not True or item.get('actual_image_viewed') is not True:
+            raise ValueError('Independent review requires full text and image')
+        if any(row.get(k,'')!=original.get(k,'') for k in ('title','lead','content','image_path')):
+            raise ValueError('Independent review input changed')
+        if row.get('annotation_raw_is_consensus') is not False or row.get('human_review_status')!='pending':
+            raise ValueError('Independent AI review must not claim consensus or human gold')
+        peer_changes[aid]=changed_labels(original,row)
+        results[aid]=row;peer_review_ids.add(aid)
     if not results: raise ValueError('No checkpointed results to publish')
     leader=load_leader_audit(run_dir)
-    leader_expectations={r['article_id']:r.get('expected_labels') for r in read_lines(run_dir/'leader_audit.jsonl')}
+    leader_receipts={r['article_id']:r for r in read_lines(run_dir/'leader_audit.jsonl')}
+    leader_expectations={aid:r.get('expected_labels') for aid,r in leader_receipts.items()}
+    peer_receipts={r['article_id']:r for r in read_lines(run_dir/'independent_review_audit.jsonl')}
     independent={};invalid_votes=[]
     for path in sorted(run_dir.glob('luna_independent_*.jsonl')):
         for vote in read_lines(path):
@@ -121,17 +159,20 @@ def publish(run_dir, destination):
             for key in ['clickbait_label',*('type_'+t for t in TYPES),*RELATIONS]:row[key]=''
             for key in ['clickbait_types','type_evidence','misleading_subtype']:row[key]='null'
             partial.append(row);continue
-        if aid in corrections:
+        if aid in corrections and aid not in direct_ids and aid not in peer_review_ids:
             row=adjudicate(original,corrections[aid]['votes'])
             if any(v['annotator']=='leader_ai' for v in corrections[aid]['votes']):corrected+=1
             else:peer_corrected+=1
         elif leader.get(aid) in {'disputed','quarantined'}:
             partial.append(row);continue
+        if aid not in direct_ids and peer_receipts.get(aid,{}).get('review_status') in {'disputed','quarantined'}:
+            row['independent_review_status']=peer_receipts[aid]['review_status']
+            partial.append(row);continue
         if aid in title_holds and row.get('annotation_input_variant')=='og_title_v1':
             hold=title_holds[aid]
             if row.get('title')!=hold['og_title'] or row.get('source_original_title')!=hold['title']:
                 raise ValueError('Canonical title does not match source metadata')
-        vote=None if row.get('annotation_input_variant')=='og_title_v1' or row.get('annotation_quality_mode')=='multimodal-fast-v1-single-pass' else independent.get(aid)
+        vote=None if aid in direct_ids or aid in peer_review_ids or row.get('annotation_input_variant')=='og_title_v1' or row.get('annotation_quality_mode')=='multimodal-fast-v1-single-pass' else independent.get(aid)
         if vote:
             wire=ReferenceOutput.model_validate(vote['wire_output'])
             actual={'detection':wire.clickbait_label,**{t:getattr(wire.types,t).label for t in TYPES},**{t:getattr(wire,t).label for t in RELATIONS}}
@@ -162,7 +203,8 @@ def publish(run_dir, destination):
                 combined.update(independent_annotator=row['independent_annotator'],independent_vote_json=row['independent_vote_json'],independent_disagreements_json=row['independent_disagreements_json'])
                 row=combined
         row['leader_review_status']=('corrected' if any(v['annotator']=='leader_ai' for v in corrections[aid]['votes']) else 'peer_adjudicated') if aid in corrections else leader.get(aid,'not_sampled')
-        expected=leader_expectations.get(aid) or {}
+        if aid in peer_receipts:row['independent_review_status']=peer_receipts[aid]['review_status']
+        expected=leader_expectations.get(aid) or (peer_receipts.get(aid,{}).get('expected_labels') if aid not in direct_ids else {}) or {}
         drift=[k for k,v in expected.items() if str(row.get(k,''))!=str(v)]
         if drift:
             row['leader_review_status']='label_drift_needs_review'
@@ -177,10 +219,15 @@ def publish(run_dir, destination):
         s=io.StringIO(newline='');w=csv.DictWriter(s,fieldnames=fields,extrasaction='ignore');w.writeheader();w.writerows(normalized)
         atomic_bytes(path,b'\xef\xbb\xbf'+s.getvalue().encode('utf-8'))
     save_csv(destination,full);save_csv(run_dir/'publication_review_queue.csv',partial)
-    report=dict(published=len(full),processed=len(results),gemini_processed=gemini_processed,luna_only_processed=len(results)-gemini_processed,needs_review=len(partial),leader_corrected=corrected,peer_corrected=peer_corrected,
+    report=dict(published=len(full),processed=len(results),gemini_processed=gemini_processed,luna_only_processed=len(results)-gemini_processed,needs_review=len(partial),leader_corrected=corrected+sum(bool(v) for v in direct_changes.values()),leader_review_applied=len(direct_ids),leader_label_changes={aid:keys for aid,keys in direct_changes.items() if keys},peer_corrected=peer_corrected,
                 source_title_review_candidates=len(title_holds),repaired_title_rows=sum(r.get('annotation_input_variant')=='og_title_v1' for r in full),
                 independent_luna_rows=len(independent),invalid_agent_votes=invalid_votes,luna_gemini_disagreements=disagreements,
-                leader_reviewed=sum(aid in results for aid in leader),human_gold=False,
+                leader_reviewed=sum(r.get('full_body_read') is True and r.get('actual_image_viewed') is True for r in leader_receipts.values()),human_gold=False,
+                independent_reviewed=sum(r.get('full_body_read') is True and r.get('actual_image_viewed') is True for r in peer_receipts.values()),
+                independent_review_corrected=sum(bool(v) for v in peer_changes.values()),
+                independent_review_applied=len(peer_review_ids),
+                independent_label_changes={aid:keys for aid,keys in peer_changes.items() if keys},
+                total_full_input_reviewed=len({aid for aid,r in leader_receipts.items() if r.get('full_body_read') is True and r.get('actual_image_viewed') is True}|{aid for aid,r in peer_receipts.items() if r.get('full_body_read') is True and r.get('actual_image_viewed') is True}),
                 output=str(destination),timestamp=datetime.now(timezone.utc).isoformat())
     atomic_json(run_dir/'publication_status.json',report)
     return report
@@ -195,6 +242,7 @@ if __name__=='__main__':
     parser.add_argument('--source',type=Path,default=root.parent/'data_pr/clean_final/data.csv')
     parser.add_argument('--worker-progress',type=Path)
     parser.add_argument('--fast',action='store_true')
+    parser.add_argument('--publish-only',action='store_true',help='Publish existing checkpoints without reassembling saved model votes')
     parser.add_argument('--image-root',type=Path,default=root.parent/'data_pr/clean_final')
     parser.add_argument('--contributor',default='Nguyễn Minh Tuấn')
     args=parser.parse_args()
@@ -203,7 +251,7 @@ if __name__=='__main__':
         repair_dir=run_dir/'title_repairs'
         vote_paths=sorted([*run_dir.glob('luna_fast_*.jsonl')]) if args.fast else sorted([*run_dir.glob('luna_independent_*.jsonl'),*run_dir.glob('luna_secondary_*.jsonl'),*repair_dir.glob('luna_independent_*.jsonl'),*repair_dir.glob('luna_secondary_*.jsonl')])
         votes_signature=tuple((p.name,p.stat().st_size,p.stat().st_mtime_ns) for p in vote_paths)
-        if args.watch and votes_signature!=previous_votes:
+        if args.watch and not args.publish_only and votes_signature!=previous_votes:
             from scripts.assemble_luna_consensus import assemble
             if args.fast:
                 from scripts.assemble_fast_agents import assemble as fast_assemble

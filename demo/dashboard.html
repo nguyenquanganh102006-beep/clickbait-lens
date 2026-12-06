@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KHDL · Theo dõi clickbait</title>
+<style>
+:root{color-scheme:light;--ink:#172b36;--muted:#4c6670;--accent:#006f60;--line:#d8e2e3;--paper:#fff;--bg:#f1f5f5;--dark:#102b32}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+header{background:var(--dark);color:white;padding:1.6rem clamp(1rem,5vw,4rem)}header p{margin:0;color:#b5d2d2}
+h1{font-size:clamp(1.6rem,4vw,2.4rem);line-height:1.15;margin:.2rem 0 .4rem}h2{font-size:1.35rem;margin:0 0 1rem}h3{font-size:1rem;margin:.2rem 0 .55rem}
+main{max-width:88rem;margin:auto;padding:1.25rem clamp(1rem,4vw,3rem) 3rem}
+nav{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:1.2rem}
+button,.button,input,select,textarea{font:inherit;border:1px solid #a8bec2;border-radius:.45rem;padding:.48rem .7rem;line-height:1.35}
+button,.button{cursor:pointer;color:var(--ink);background:white;text-decoration:none}
+button:hover,.button:hover{border-color:var(--accent);background:#ecf7f3}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #18a187;outline-offset:2px}
+nav button{border-color:#547279;background:#183941;color:white}nav button:hover,nav button[aria-selected=true]{background:#bfefe0;color:#14342e;border-color:#bfefe0}
+.primary{background:var(--accent);color:white;border-color:var(--accent)}.primary:hover{background:#005a4d;color:white}
+.filters,.queue{display:flex;gap:.65rem;flex-wrap:wrap;align-items:end}.filters label{display:grid;gap:.2rem}
+.queue input{flex:1;min-width:14rem}input[type=search]{width:min(100%,20rem)}.filters>label:first-child{flex:1 1 14rem}
+.panel,.card{background:var(--paper);border:1px solid var(--line);border-radius:.75rem;padding:1rem 1.15rem}
+.panel{margin-bottom:1rem}.panels,.cards{display:grid;gap:1rem}.cards{grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));margin:1rem 0}.panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr))}
+.card strong{display:block;font-size:1.8rem;line-height:1.35;letter-spacing:-.025em}.small,label,th,.muted{font-size:.875rem;color:var(--muted)}.hint{margin:.2rem 0 .7rem;color:var(--muted)}
+.status{min-height:1.5rem;margin:.6rem 0 0;color:var(--muted)}.error{color:#9d2c17}.chip{display:inline-block;border:1px solid var(--line);border-radius:1rem;padding:.05rem .55rem;white-space:nowrap}
+table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:.65rem .55rem;border-bottom:1px solid var(--line);vertical-align:top}tbody tr:last-child td{border-bottom:0}
+.scroll{overflow:auto}.articleTitle{border:none;padding:0;text-align:left;color:#005b50;background:none;min-width:12rem;text-decoration:underline;text-underline-offset:.2em}
+.bar{display:grid;grid-template-columns:minmax(7rem,1fr) minmax(4rem,1fr) auto;align-items:center;gap:.55rem;margin:.55rem 0;font-size:.875rem}
+.barTrack{display:block;height:.55rem;background:#e5eeee;border-radius:1rem;overflow:hidden}.barFill{display:block;height:100%;background:#1b8c79;border-radius:1rem}
+.line{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}.pager{display:flex;gap:.7rem;align-items:center;justify-content:end;margin-top:1rem}
+dialog{width:min(52rem,94vw);max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:.75rem;padding:1.3rem;color:var(--ink)}dialog::backdrop{background:#102b32a8}dialog pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.6rem}.results section{background:#f4f7f7;padding:.65rem;border-radius:.5rem}
+textarea{width:100%;min-height:5rem}a{color:#005f53}@media(max-width:36rem){header{padding:1.25rem 1rem}.filters>*{max-width:100%}.bar{grid-template-columns:minmax(7rem,1fr) 4rem auto}td,th{padding:.5rem}}
+[hidden]{display:none!important}.review-tools{display:flex;flex-wrap:wrap;gap:.65rem;margin-bottom:1rem}
+.review-tools label{display:grid;gap:.2rem}.review-card{display:grid;grid-template-columns:minmax(10rem,15rem) minmax(0,1fr);gap:1rem}
+.review-image{margin:0}.review-image img{display:block;width:100%;max-height:16rem;object-fit:contain;background:var(--bg);border-radius:.5rem}
+.review-image figcaption{margin-top:.35rem}.excerpt{margin:.5rem 0;white-space:pre-line;overflow-wrap:anywhere}
+#detailBody>.review-image{max-width:28rem;margin-top:.8rem;margin-bottom:.8rem}
+@media(max-width:42rem){.review-card{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <p>Phòng thí nghiệm KHDL</p>
+  <h1>Theo dõi clickbait</h1>
+  <nav aria-label="Mục quản trị"><button data-view="overview" aria-selected="true">Tổng quan</button><button data-view="articles" aria-selected="false">Bài báo</button><button data-view="labels" aria-selected="false">Rà nhãn mới nhất</button><button data-view="sources" aria-selected="false">Nguồn thu thập</button></nav>
+</header>
+<main>
+  <section class="panel" id="filterpanel">
+    <form class="filters" id="filters">
+      <label>Tìm theo tiêu đề<input name="q" type="search" placeholder="Nhập từ khóa"></label>
+      <label>Nguồn<select name="source"><option value="">Tất cả nguồn</option></select></label>
+      <label>Từ ngày<input name="from" type="date"></label><label>Đến ngày<input name="to" type="date"></label>
+      <label>Suy luận<select name="status"><option value="">Tất cả</option><option value="done">Đã chấm</option><option value="pending">Chờ chấm</option><option value="failed">Lỗi</option></select></label>
+      <label>Detection<select name="detection"><option value="">Tất cả</option><option value="1">Clickbait</option><option value="0">Không clickbait</option></select></label>
+      <label>Kiểu clickbait<select name="type"><option value="">Tất cả</option></select></label>
+      <label>Rà soát<select name="reviewed"><option value="">Tất cả</option><option value="0">Chưa rà</option><option value="1">Đã rà</option></select></label>
+      <button class="primary">Áp dụng</button>
+    </form>
+  </section>
+  <div id="review-tools" class="review-tools" hidden>
+    <label>Đầu ra cần rà<select id="review-field">
+      <optgroup label="Độ nhất quán">
+        <option value="consistency_ti">Tiêu đề – ảnh</option>
+        <option value="consistency_tc">Tiêu đề – nội dung</option>
+        <option value="consistency_ic">Ảnh – nội dung</option>
+      </optgroup>
+      <option value="detection">Detection · Clickbait</option>
+      <optgroup id="review-types" label="Kiểu clickbait"></optgroup>
+    </select></label>
+    <label id="review-label-control">Nhãn<select id="review-label">
+      <option value="Inconsistent">Không nhất quán</option>
+      <option value="Insufficient Evidence">Thiếu bằng chứng</option>
+      <option value="Consistent">Nhất quán</option>
+    </select></label>
+  </div>
+  <p id="status" class="status" role="status"></p>
+  <section id="view"></section>
+</main>
+<dialog id="detail"><div id="detailBody"></div><form method="dialog"><button>Đóng</button></form></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const view = $('view'), filter = $('filters'), statusLine = $('status');
+const fmt = new Intl.NumberFormat('vi-VN');
+const typeLabels = {curiosity_gap:'Gợi tò mò',exaggeration:'Phóng đại',emotional_bait:'Khơi cảm xúc',question_based:'Câu hỏi làm mồi',misleading_presentation:'Gây hiểu lầm'};
+const relationLabels = {consistency_tc:'Tiêu đề – nội dung',consistency_ti:'Tiêu đề – ảnh',consistency_ic:'Ảnh – nội dung'};
+const classes = {'Consistent':'Nhất quán','Inconsistent':'Không nhất quán','Insufficient Evidence':'Thiếu bằng chứng'};
+const states = {done:'Đã chấm',pending:'Chờ chấm',failed:'Lỗi'};
+let current = 'overview', page = 1, seq = 0;
+function el(tag, value, cls){const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node}
+function stat(value,label){const node=el('div',undefined,'card');node.append(el('strong',value),el('span',label));return node}
+function panel(title){const node=el('section',undefined,'panel');node.append(el('h2',title));return node}
+function action(label,fn){const node=el('button',label);node.type='button';node.onclick=fn;return node}
+function safeLink(url,label){const a=el('a',label);if(/^https?:\/\//i.test(url)){a.href=url;a.target='_blank';a.rel='noreferrer noopener'}return a}
+function rate(n,d){return d?new Intl.NumberFormat('vi-VN',{style:'percent',maximumFractionDigits:1}).format(n/d):'—'}
+async function api(path,data){
+  const options=data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)};
+  const result=await fetch(path,options);
+  if(!result.ok)throw new Error('Yêu cầu thất bại ('+result.status+')');
+  return result.json();
+}
+function params(){const q=new URLSearchParams(new FormData(filter));for(const [k,v] of [...q])if(!v)q.delete(k);return q}
+function state(text,error=false){statusLine.textContent=text;statusLine.classList.toggle('error',error)}
+function table(labels,rows){
+  const wrapper=el('div',undefined,'scroll'),t=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');
+  for(const label of labels)tr.append(el('th',label));head.append(tr);t.append(head,body);
+  for(const row of rows){const r=el('tr');for(const value of row){const cell=el('td');cell.append(value instanceof Node?value:document.createTextNode(value??'—'));r.append(cell)}body.append(r)}
+  wrapper.append(t);return wrapper;
+}
+function distribution(box, items, total){
+  if(!items.length){box.append(el('p','Chưa có dự đoán phù hợp.','hint'));return}
+  for(const [label,value] of items){
+    const row=el('div',undefined,'bar'), track=el('span',undefined,'barTrack'), fill=el('span',undefined,'barFill');
+    fill.style.width=total?Math.min(100,value/total*100)+'%':'0';track.append(fill);
+    row.append(el('span',label),track,el('span',fmt.format(value)+' · '+rate(value,total)));box.append(row)
+  }
+}
+function overview(data){
+  const n=(data.detection['0']||0)+(data.detection['1']||0), cards=el('div',undefined,'cards');
+  cards.append(stat(fmt.format(data.total),'Bài đã thu thập'),stat(fmt.format(data.states.done||0),'Bài đã chạy ba tác vụ'),
+    stat(rate(data.detection['1']||0,n),'Dự đoán clickbait · '+fmt.format(n)+' bài đã chấm'),
+    stat(fmt.format(data.reviewed),'Bài đã rà soát'));
+  const panels=el('div',undefined,'panels'), t=panel('Các kiểu clickbait'), c=panel('Độ nhất quán'), x=panel('Cặp nhãn cùng xuất hiện'),
+    s=panel('Clickbait theo nguồn'), m=panel('Clickbait theo tháng đăng'), g=panel('So sánh nhóm nguồn');
+  t.append(el('p','Một bài có thể mang nhiều nhãn. Mẫu số '+fmt.format(data.types.__scored||0)+' bài.','hint'));
+  distribution(t,Object.entries(typeLabels).map(([k,v])=>[v,data.types[k]||0]),data.types.__scored||0);
+  for(const [key,label] of Object.entries(relationLabels)){
+    const row=data.consistency[key]||{}, total=Object.values(row).reduce((a,b)=>a+b,0);
+    c.append(el('h3',label));
+    distribution(c,Object.entries(classes).map(([k,v])=>[v,row[k]||0]),total);
+    if(data.missing_images[key])c.append(el('p',fmt.format(data.missing_images[key])+' bài chưa đọc được ảnh.','small'));
+  }
+  const joint=Object.entries(data.cooccurrence).sort((a,b)=>b[1]-a[1]);
+  distribution(x,joint.map(([k,n])=>[k.split('|').map(key=>typeLabels[key]).join(' + '),n]),data.types.__scored||0);
+  for(const [box,map,ordered] of [[s,data.sources,Object.entries(data.sources).sort((a,b)=>(b[1]['1']||0)-(a[1]['1']||0))],[m,data.months,Object.entries(data.months).sort((a,b)=>a[0].localeCompare(b[0]))]]){
+    if(!ordered.length){box.append(el('p','Chưa có dự đoán phù hợp.','hint'));continue}
+    box.append(table([box===s?'Nguồn':'Tháng','Clickbait','Đã chấm','Tỷ lệ'],ordered.map(([key,row])=>{
+      const positive=row['1']||0,total=positive+(row['0']||0);return [key,fmt.format(positive),fmt.format(total),rate(positive,total)]
+    })));
+  }
+  const agreement=panel('Đối chiếu Detection và Type');
+  agreement.append(el('p',fmt.format(data.detection_type.discordant)+' / '+fmt.format(data.detection_type.paired)
+    +' bài có kết luận Detection khác với quy tắc có ít nhất một nhãn Type.','hint'));
+  g.append(table(['Nhóm','Clickbait','Đã chấm','Tỷ lệ'],[['dataset','23 nguồn của bộ dữ liệu'],['exploration','10 nguồn khảo sát']].map(([key,label])=>{
+    const row=data.cohorts[key]||{}, positive=row['1']||0, total=positive+(row['0']||0);
+    return [label,fmt.format(positive),fmt.format(total),rate(positive,total)]
+  })));
+  panels.append(t,c,g,s,m,x,agreement);view.replaceChildren(cards,panels);
+}
+function articleList(data,query){
+  const box=panel('Bài báo'), line=el('div',undefined,'line'), link=el('a','Xuất CSV','button');
+  link.href='/api/export?'+query;line.append(el('span',fmt.format(data.total)+' bài','muted'),link);box.append(line);
+  const form=el('form',undefined,'queue'),input=el('input'), submit=el('button','Đưa URL vào hàng đợi','primary');
+  input.type='url';input.required=true;input.placeholder='https://…';input.setAttribute('aria-label','URL bài báo');
+  form.append(input,submit);form.onsubmit=async e=>{e.preventDefault();try{await api('/api/queue',{url:input.value});state('Đã đưa URL vào hàng đợi.');input.value=''}catch(err){state(err.message,true)}};
+  box.append(form);
+  box.append(table(['Tiêu đề','Nguồn','Ngày đăng','Suy luận','Rà soát'],data.items.map(row=>{
+    const button=action(row.title,()=>openArticle(row.id));button.className='articleTitle';
+    return [button,row.source,row.published?.slice(0,10),el('span',states[row.inference_status]||row.inference_status,'chip'),row.reviewed?'Đã rà':'Chưa rà'];
+  })));
+  if(!data.items.length)box.append(el('p','Chưa có bài phù hợp.','hint'));
+  const prev=action('Trang trước',()=>{page--;render()}),next=action('Trang sau',()=>{page++;render()}),pager=el('div',undefined,'pager');
+  prev.disabled=page===1;next.disabled=page*25>=data.total;pager.append(prev,el('span','Trang '+page),next);box.append(pager);view.replaceChildren(box);
+}
+function reviewImage(row){
+  const figure=el('figure',undefined,'review-image');
+  const unavailable=el('p','Không có ảnh để đối chiếu.','muted');
+  if(/^https?:\/\//i.test(row.image_url||'')){
+    const img=el('img');
+    img.alt='Ảnh đại diện của bài';img.loading='lazy';img.referrerPolicy='no-referrer';
+    img.onerror=()=>img.replaceWith(unavailable);
+    img.src=row.image_url;
+    figure.append(img,safeLink(row.image_url,'Mở ảnh gốc'));
+  }else figure.append(unavailable);
+  if(row.image_caption)figure.append(el('figcaption',row.image_caption,'small'));
+  return figure;
+}
+function labelList(data,field){
+  const heading=panel('Bài theo nhãn dự đoán');
+  heading.append(el('p',fmt.format(data.total)+' bài phù hợp · Chấm mới nhất trước','muted'));
+  view.replaceChildren(heading);
+  if(!data.items.length)heading.append(el('p','Chưa có bài phù hợp với nhãn và bộ lọc hiện tại.'));
+  for(const row of data.items){
+    const card=el('article',undefined,'panel review-card'), content=el('div');
+    const stamp=new Date(row.scored_at.replace(' ','T')+'Z').toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
+    const value=field==='detection'?row.output:row.output[field];
+    const label=classes[value.label]||typeLabels[field]||'Clickbait';
+    const score=value.probabilities?.[value.label]??value.probability;
+    content.append(el('p',row.source+' · Đăng '+(row.published?.slice(0,10)||'không rõ ngày')+' · Chấm '+stamp,'muted'),
+      el('h3',row.title),el('span',label+(score==null?'':' · Điểm '+rate(score,1)),'chip'),
+      el('p',row.excerpt,'excerpt'));
+    if(value.reason==='image_unavailable')content.append(el('p','Mô hình không đọc được ảnh lúc chấm.','small'));
+    if(field in relationLabels){
+      content.append(el('p',Object.entries(row.output).filter(([key])=>key!==field)
+        .map(([key,item])=>relationLabels[key]+' · '+classes[item.label]).join(' | '),'small'));
+    }
+    const actions=el('div',undefined,'line');
+    actions.append(action(row.reviewed?'Xem ghi chú rà soát':'Mở để rà soát',()=>openArticle(row.id)),safeLink(row.url,'Mở bài gốc'));
+    content.append(actions);
+    card.append(reviewImage(row),content);view.append(card);
+  }
+  const prev=action('Trang trước',()=>{page--;render()}),next=action('Trang sau',()=>{page++;render()}),pager=el('div',undefined,'pager');
+  prev.disabled=page===1;next.disabled=page*25>=data.total;pager.append(prev,el('span','Trang '+page),next);view.append(pager);
+}
+async function openArticle(id){
+  try{
+    const row=await api('/api/articles/'+id), body=$('detailBody'), dialog=$('detail');
+    const results=el('div',undefined,'results'), predictions=row.predictions;
+    body.replaceChildren(el('p',row.source+' · '+(row.published?.slice(0,10)||'Không rõ ngày'),'muted'),el('h2',row.title),safeLink(row.url,'Mở bài gốc'),reviewImage(row),results);
+    if(predictions.detection){const p=predictions.detection.output,d=el('section');d.append(el('h3','Nhận diện'),el('p',p.label==='1'?'Clickbait':'Không clickbait'),el('p','Điểm clickbait '+rate(p.probabilities['1']||0,1),'small'),el('p','Mô hình '+predictions.detection.model,'small'));results.append(d)}
+    if(predictions.type){const d=el('section');d.append(el('h3','Kiểu clickbait'));for(const [key,item] of Object.entries(predictions.type.output))d.append(el('div',(item.label?'Có · ':'Không · ')+typeLabels[key]+' '+rate(item.probability,1),'small'));d.append(el('p','Mô hình '+predictions.type.model,'small'));results.append(d)}
+    if(predictions.consistency){const d=el('section');d.append(el('h3','Nhất quán'));for(const [key,item] of Object.entries(predictions.consistency.output))d.append(el('div',relationLabels[key]+' · '+classes[item.label],'small'));d.append(el('p','Mô hình '+predictions.consistency.model,'small'));results.append(d)}
+    if(row.inference_error)body.append(el('p',row.inference_error,'error'),action('Chấm lại',async()=>{await api('/api/articles/'+id+'/retry',{});await openArticle(id)}));
+    const story=el('details');story.append(el('summary','Nội dung thu thập'),el('pre',row.body));body.append(story);
+    const label=el('label'), check=el('input'), note=el('textarea'), save=action('Lưu rà soát',async()=>{
+      try{await api('/api/articles/'+id+'/review',{reviewed:check.checked,note:note.value});state('Đã lưu rà soát.');dialog.close();await render()}catch(err){state(err.message,true)}
+    });
+    check.type='checkbox';check.checked=!!row.reviewed;label.append(check,' Đã rà soát');note.placeholder='Ghi chú rà soát';note.setAttribute('aria-label','Ghi chú rà soát');note.value=row.review_note;
+    body.append(label,note,save);if(!dialog.open)dialog.showModal();
+  }catch(err){state(err.message,true)}
+}
+function sourceList(data){
+  const a=panel('Nguồn đang theo dõi');
+  const active=data.items.filter(row=>row.cohort!=='retired');
+  a.append(table(['Nguồn','Nhóm','Số bài','Lượt gần nhất','Trạng thái'],active.map(row=>{
+    const button=action(row.enabled?'Tạm dừng':'Bật lại',async()=>{try{await api('/api/sources/'+row.domain,{enabled:!row.enabled});render()}catch(err){state(err.message,true)}});
+    const result=el('div');result.append(button);if(row.last_error)result.append(el('p',row.last_error,'small error'));
+    return [row.domain,row.cohort==='dataset'?'Nguồn dữ liệu gốc':'Nguồn khảo sát',fmt.format(row.articles),row.last_run,result];
+  })));
+  const b=panel('Lượt thu thập gần đây');
+  b.append(table(['Nguồn','Chế độ','Bắt đầu (UTC)','Tải','Lưu mới','Kết quả'],data.runs.map(row=>[
+    row.source,row.mode==='backfill'?'Lịch sử 2026':'Bài mới',row.started_at,row.fetched,row.saved,row.error|| (row.finished_at?'Xong':'Đang chạy')
+  ])));view.replaceChildren(a,b);
+}
+async function render(){
+  const id=++seq, query=params();state('Đang tải…');
+  try{
+    if(current==='overview'){const data=await api('/api/stats?'+query);if(id!==seq)return;overview(data)}
+    else if(current==='articles'){query.set('page',page);const data=await api('/api/articles?'+query);if(id!==seq)return;articleList(data,query)}
+    else if(current==='labels'){
+      const field=$('review-field').value;
+      query.set('field',field);query.set('label',$('review-label').value);query.set('page',page);
+      const data=await api('/api/label-review?'+query);if(id!==seq)return;labelList(data,field);
+    }
+    else {const data=await api('/api/sources');if(id!==seq)return;sourceList(data)}
+    state('');
+  }catch(err){if(id===seq)state(err.message,true)}
+}
+for(const tab of document.querySelectorAll('nav button'))tab.onclick=()=>{
+  current=tab.dataset.view;page=1;
+  for(const button of document.querySelectorAll('nav button'))button.setAttribute('aria-selected',button===tab);
+  $('filterpanel').hidden=current==='sources';$('review-tools').hidden=current!=='labels';render();
+};
+filter.onsubmit=e=>{e.preventDefault();page=1;render()};
+$('review-field').onchange=()=>{$('review-label-control').hidden=!($('review-field').value in relationLabels);page=1;render()};
+$('review-label').onchange=()=>{page=1;render()};
+for(const [key,text] of Object.entries(typeLabels)){const option=el('option',text);option.value=key;filter.elements.type.append(option);$('review-types').append(option.cloneNode(true))}
+api('/api/sources').then(data=>{for(const row of data.items.filter(row=>row.cohort!=='retired')){
+  const option=el('option',row.domain);option.value=row.domain;filter.elements.source.append(option)
+}}).catch(err=>state(err.message,true));
+render();
+setInterval(()=>{if(!$('detail').open)render()},45000);
+</script>
+</body>
+</html>
