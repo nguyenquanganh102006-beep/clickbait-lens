@@ -1,0 +1,56 @@
+format_version: '1.0'
+run_mode: experiment
+task: consistency
+relation: ic
+seed: 20261124
+
+# Choose one of: c3_1 | c3_2 | c3_3 | c3_4 | c3_5 | c3_6
+experiment: c3_5
+
+data:
+  dataset_version: '2.0'
+  image_root: null
+  cache_dir: "E:/Clickbait/cache_ic_siglip2_v2"
+  nli_logits_dir: null  # Required only for c3_6: folder with train.pt & validation.pt
+  truncate_words: 180
+  summary_sentences: 5
+  summary_words: 200
+  chunk_words: 120
+  overlap_words: 30
+  max_chunks: 8
+
+encoder:
+  backend: hf-vlm
+  model_id: google/siglip2-base-patch16-224
+  revision: main
+  max_length: 64
+  encode_batch_size: 32
+  text_batch_size: 64
+  embed_dim: 64
+
+model:
+  name: ic-c3-5-attn-logit-adj
+  aggregation: attention
+  top_k: 3
+  hidden_dim: 64
+  dropout: 0.5
+
+imbalance:
+  # Finalized best C3.5 imbalance config: Logit Adjustment (tau=0.5)
+  loss_type: logit_adjustment  # cross_entropy | weighted_ce | focal | logit_adjustment
+  logit_adjust_tau: 0.5
+  weight_strategy: inverse_sqrt
+  focal_gamma: 2.0
+  use_balanced_sampler: false
+  sampler_power: 0.5
+  hard_negative_ratio: 0.0
+
+training:
+  device: auto
+  batch_size: 32
+  epochs: 20
+  learning_rate: 0.0001
+  weight_decay: 0.05
+  grad_clip: 1.0
+  num_workers: 0
+  select_metric: ic.macro_f1
