@@ -2,3 +2,5 @@
 pytest==8.4.2
 black==25.1.0
 scikit-learn==1.9.1
+pandas>=2.2,<4
+pyarrow>=17,<27

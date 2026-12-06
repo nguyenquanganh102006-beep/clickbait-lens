@@ -137,16 +137,20 @@ def reusable_image_vectors(root, cache, settings):
     shards = {}
     for split in ("train", "validation", "test"):
         membership = [row["article_id"] for row in read_csv(root / "splits" / f"{split}.csv")]
-        membership = membership[:metadata["limit"]]
+        membership = membership[: metadata["limit"]]
         for path in sorted(cache.glob(f"{split}-[0-9][0-9][0-9][0-9][0-9][0-9].npz")):
             offset = int(path.stem.rsplit("-", 1)[1])
-            expected = membership[offset:offset + 512]
+            expected = membership[offset : offset + 512]
             with np.load(path) as shard:
                 ids, images, mask = (shard[k] for k in ("ids", "image", "image_mask"))
                 if (
-                    not expected or ids.tolist() != expected or images.ndim != 2
-                    or len(ids) != len(images) or images.dtype != np.float16
-                    or mask.shape != ids.shape or mask.dtype != np.bool_
+                    not expected
+                    or ids.tolist() != expected
+                    or images.ndim != 2
+                    or len(ids) != len(images)
+                    or images.dtype != np.float16
+                    or mask.shape != ids.shape
+                    or mask.dtype != np.bool_
                     or not np.isfinite(images).all()
                 ):
                     raise ValueError(f"Invalid reusable image vectors: {path}")
@@ -160,7 +164,15 @@ def reusable_image_vectors(root, cache, settings):
 
 
 def cache_features(
-    root, output, splits, modality, device, batch_size, chunks, length, limit=None,
+    root,
+    output,
+    splits,
+    modality,
+    device,
+    batch_size,
+    chunks,
+    length,
+    limit=None,
     reuse_images=None,
 ):
     from huggingface_hub import snapshot_download
@@ -248,7 +260,9 @@ def cache_features(
                     expected_hashes = [target_hashes[article_id] for article_id in ids]
                     for row, expected in zip(shard, expected_hashes):
                         if file_sha256(root / row["image_path"]) != expected:
-                            raise ValueError(f"Image content differs from manifest: {row['article_id']}")
+                            raise ValueError(
+                                f"Image content differs from manifest: {row['article_id']}"
+                            )
                     existing = [reused.get(digest) for digest in expected_hashes]
                     new_indexes = [i for i, vector in enumerate(existing) if vector is None]
                     if new_indexes:

@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from src.type_classification import analysis, evaluation, features, multilabel
+from src.type_classification import analysis, evaluation, multilabel
+from src.type_classification import nv1_features as features
 
 
 def test_handcrafted_features_are_deterministic_and_named():
