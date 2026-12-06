@@ -1,0 +1,8 @@
+# T2.1 – XLM-R đóng băng + MLP (embedding tính một lần, dùng lại cho mọi seed)
+exp_id: t2_1_xlmr
+encoder: FacebookAI/xlm-roberta-base
+input: full            # title | full (title + sapo + đầu nội dung)
+max_length: 256        # giữ 256 như PhoBERT để so sánh công bằng
+pooling: mean          # cls | mean (đã lưu cả hai trong file embedding)
+loss: {name: bce}
+mlp: {hidden: 512, dropout: 0.2, lr: 1.0e-3, weight_decay: 0.01, batch_size: 256, epochs: 100, patience: 8}

@@ -1,0 +1,20 @@
+# T2.3 – Weighted BCE: pos_weight = âm/dương trên train, chặn trên 10
+# Đổi encoder bằng --encoder nếu XLM-R tốt hơn ở T2.2
+exp_id: t2_3_weighted_bce
+encoder: vinai/phobert-base-v2
+input: full
+max_length: 256
+pooling: cls
+dropout: 0.1
+loss: {name: weighted_bce, pos_weight_cap: 10.0}
+epochs: 4
+patience: 2            # dừng sớm nếu val mAP không tăng 2 epoch liền
+lr: 2.0e-5
+head_lr: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.1
+batch_size: 16
+grad_accum: 2          # batch hiệu dụng 32
+eval_batch_size: 64
+max_grad_norm: 1.0
+fp16: true

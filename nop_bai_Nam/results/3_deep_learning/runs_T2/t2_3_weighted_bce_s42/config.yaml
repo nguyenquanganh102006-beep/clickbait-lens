@@ -1,0 +1,20 @@
+exp_id: t2_3_weighted_bce
+encoder: vinai/phobert-base-v2
+input: full
+max_length: 256
+pooling: cls
+dropout: 0.1
+loss:
+  name: weighted_bce
+  pos_weight_cap: 10.0
+epochs: 4
+patience: 2
+lr: 2.0e-05
+head_lr: 0.0001
+weight_decay: 0.01
+warmup_ratio: 0.1
+batch_size: 16
+grad_accum: 2
+eval_batch_size: 64
+max_grad_norm: 1.0
+fp16: true

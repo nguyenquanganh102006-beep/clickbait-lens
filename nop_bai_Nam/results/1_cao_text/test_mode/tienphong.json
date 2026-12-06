@@ -1,0 +1,36 @@
+{
+  "site": "tienphong",
+  "verdict": "PASS",
+  "reasons": [],
+  "tested_at": "2026-10-17T14:03:41+07:00",
+  "articles_ok": 7,
+  "articles_tested": 10,
+  "articles_media": 3,
+  "custom_urls": false,
+  "missing_fields": {
+    "title": 0,
+    "og_title": 0,
+    "sapo": 0,
+    "content": 3,
+    "author": 1,
+    "published_date": 0,
+    "category": 0
+  },
+  "og_title_diff": 0,
+  "discovery": {
+    "total_urls": 1000,
+    "by_method": {
+      "sitemap~": 1000
+    },
+    "by_year": {
+      "2022": 200,
+      "2023": 200,
+      "2024": 200,
+      "2025": 200,
+      "2026": 200
+    },
+    "by_category": {
+      "?": 1000
+    }
+  }
+}

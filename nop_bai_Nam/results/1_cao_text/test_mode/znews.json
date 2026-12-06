@@ -1,0 +1,35 @@
+{
+  "site": "znews",
+  "verdict": "PASS",
+  "reasons": [],
+  "tested_at": "2026-10-17T13:37:25+07:00",
+  "articles_ok": 9,
+  "articles_tested": 10,
+  "custom_urls": false,
+  "missing_fields": {
+    "title": 0,
+    "og_title": 0,
+    "sapo": 0,
+    "content": 0,
+    "author": 2,
+    "published_date": 0,
+    "category": 0
+  },
+  "og_title_diff": 0,
+  "discovery": {
+    "total_urls": 537,
+    "by_method": {
+      "sitemap~": 537
+    },
+    "by_year": {
+      "2022": 200,
+      "2023": 66,
+      "2024": 181,
+      "2025": 44,
+      "2026": 46
+    },
+    "by_category": {
+      "?": 537
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "site": "vietnamnet",
+  "verdict": "PASS",
+  "reasons": [],
+  "tested_at": "2026-10-16T21:23:21+07:00",
+  "articles_ok": 8,
+  "articles_tested": 10,
+  "custom_urls": false,
+  "missing_fields": {
+    "title": 0,
+    "sapo": 0,
+    "content": 1,
+    "author": 3,
+    "published_date": 0,
+    "category": 0
+  },
+  "discovery": {
+    "total_urls": 375,
+    "by_method": {
+      "pagination~": 375
+    },
+    "by_year": {
+      "2022": 75,
+      "2023": 75,
+      "2024": 75,
+      "2025": 75,
+      "2026": 75
+    },
+    "by_category": {
+      "Thời sự": 125,
+      "Sức khỏe": 125,
+      "Thể thao": 125
+    }
+  }
+}

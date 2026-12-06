@@ -1,0 +1,17 @@
+Lượt này: 18 ảnh trong 22s · 0.8 ảnh/giây · loi_404 12 · qua_lon 6
+Bị 429/403 theo báo: thanhnien 0 (tốc độ cuối 3.00/s) · tienphong 0 (tốc độ cuối 3.00/s) · vietnamnet 0 (tốc độ cuối 3.00/s) · znews 0 (tốc độ cuối 3.00/s)
+
+Tổng (dòng mới nhất mỗi bài): 27907 bài
+source                  n      ok       MB   KB tb  lỗi
+dantri.com.vn        3999  100.0%   1357.6     188  -
+thanhnien.vn         3980   99.9%   1887.5     448  loi_404 3
+tienphong.vn         4000  100.0%    673.5      92  loi_404 1
+tuoitre.vn           4000  100.0%   1048.1     187  -
+vietnamnet.vn        3998   99.8%   1309.2     180  qua_lon 6
+vnexpress.net        3999  100.0%   1606.2     268  -
+znews.vn             3931   99.8%    805.6     182  loi_404 8
+TỔNG                27907   99.9%   8687.7     197  loi_404 12 · qua_lon 6
+
+Định dạng thật: jpg 20452 · webp 4235 · png 2992 · gif 206 · avif 4
+Bài dùng chung ảnh với bài khác (dup_of): 95
+Ảnh trùng nội dung (cùng sha1, khác URL): 142

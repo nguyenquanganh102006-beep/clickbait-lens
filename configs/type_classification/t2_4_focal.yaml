@@ -1,0 +1,19 @@
+# T2.4a – Focal loss (gamma = 2)
+exp_id: t2_4_focal
+encoder: vinai/phobert-base-v2
+input: full
+max_length: 256
+pooling: cls
+dropout: 0.1
+loss: {name: focal, gamma: 2.0}
+epochs: 4
+patience: 2            # dừng sớm nếu val mAP không tăng 2 epoch liền
+lr: 2.0e-5
+head_lr: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.1
+batch_size: 16
+grad_accum: 2          # batch hiệu dụng 32
+eval_batch_size: 64
+max_grad_norm: 1.0
+fp16: true

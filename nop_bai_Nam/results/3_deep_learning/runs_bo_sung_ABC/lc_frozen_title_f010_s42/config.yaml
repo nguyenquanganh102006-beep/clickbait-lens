@@ -1,0 +1,15 @@
+exp_id: lc_frozen_title_f010
+encoder: vinai/phobert-base-v2
+input: title
+max_length: 256
+pooling: mean
+loss:
+  name: bce
+mlp:
+  hidden: 512
+  dropout: 0.2
+  lr: 0.001
+  weight_decay: 0.01
+  batch_size: 256
+  epochs: 100
+  patience: 8
