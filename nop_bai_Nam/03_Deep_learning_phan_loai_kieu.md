@@ -1,7 +1,7 @@
 # Báo cáo chi tiết 3 – Deep learning: phân loại kiểu clickbait bằng Transformer
 
-**Người thực hiện:** Nam (Nhánh 2 – Người 2) · **Phạm vi:** thí nghiệm T2.1 – T2.6 và ba thí nghiệm bổ sung A / B / C
-**Mã nguồn:** `clickbait-lens/src/type_classification/transformer/` · notebook `notebooks/3_type_transformer.ipynb`
+**Người thực hiện:** Nam (Nhánh 2 – Người 2) · **Phạm vi:** thí nghiệm T2.1 – T2.6, ba thí nghiệm bổ sung A / B / C, và phần đánh giá mô hình (đủ chỉ số, cross-domain, explainability)
+**Mã nguồn:** `clickbait-lens/src/type_classification/transformer/` · notebook `notebooks/3_1_type_transformer.ipynb`, `notebooks/notebook89edbe6783.ipynb`, `notebooks/3_2_explain_occlusion.ipynb`
 **Mọi số liệu là trên tập test, trừ khi ghi khác.**
 
 ---
@@ -67,6 +67,11 @@ Hai model có **phần Transformer bằng nhau**. XLM-R nặng gấp đôi chỉ
   - **micro-F1** = cộng dồn TP, FP, FN của cả 5 nhãn rồi mới tính F1.
 - **AP** của một nhãn $= \sum_k (R_k - R_{k-1}) P_k$, tính trên danh sách bài đã sắp theo xác suất giảm dần. AP đo khả năng **xếp hạng** và không phụ thuộc ngưỡng.
   - **mAP** = trung bình AP của 5 nhãn.
+- **Precision** $= TP / (TP + FP)$ (trong các bài mô hình gán nhãn, bao nhiêu bài đúng) và **Recall** $= TP / (TP + FN)$ (trong các bài thật sự có nhãn, mô hình bắt được bao nhiêu). **macro-P / macro-R** = trung bình của 5 nhãn; **micro-P / micro-R** = tính trên TP, FP, FN cộng dồn.
+- **Exact match** (subset accuracy) = tỉ lệ bài đoán **đúng cả 5 nhãn**. Đây là "Accuracy" của bài toán đa nhãn.
+- **Hamming loss** = tỉ lệ ô (bài × nhãn) bị đoán sai; 1 − Hamming là accuracy tính trên từng ô.
+
+**Chỉ số chính là macro-F1 và mAP.** Accuracy không phù hợp làm chỉ số chính vì nhãn rất lệch: 72,6% số bài test không có kiểu clickbait nào, nên một mô hình đoán toàn 0 đã đạt exact match 0,726 (xem mục 8.1).
 
 ## 3. Thiết lập thí nghiệm
 
@@ -334,7 +339,144 @@ Model phân tích: ensemble 3 seed PhoBERT + BCE, ngưỡng riêng từng nhãn.
 
 ![mAP theo prompt](figures/dl/fig_prompt_version.png)
 
-## 8. Kết luận
+## 8. Đánh giá mô hình: đủ chỉ số, cross-domain, explainability
+
+Phần này **không train lại mô hình nào**. Mục 8.1 và 8.2 tính lại từ `probs_val.csv` / `probs_test.csv` đã có. Mục 8.3 chạy suy luận checkpoint `t2_2_phobert_s42` trên toàn bộ 7.893 bài test (Kaggle T4). Ngưỡng luôn là ngưỡng riêng từng nhãn học trên validation.
+
+### 8.1. Bảng kết quả đủ chỉ số
+
+| Mô hình | macro-P | macro-R | macro-F1 | micro-P | micro-R | micro-F1 | mAP | Exact match | Hamming |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| T2.1 PhoBERT đóng băng, full | 0,344 | 0,480 | 0,399 | 0,375 | 0,539 | 0,442 | 0,366 | 0,648 | 0,109 |
+| T2.1 PhoBERT đóng băng, title | 0,461 | 0,600 | 0,517 | 0,477 | 0,625 | 0,541 | 0,503 | 0,701 | 0,085 |
+| T2.1 XLM-R đóng băng, full | 0,330 | 0,501 | 0,386 | 0,342 | 0,547 | 0,420 | 0,350 | 0,626 | 0,121 |
+| T2.1 XLM-R đóng băng, title | 0,441 | 0,581 | 0,497 | 0,453 | 0,603 | 0,517 | 0,471 | 0,691 | 0,091 |
+| T2.2 PhoBERT s42 (**checkpoint nộp**) | 0,459 | 0,624 | 0,529 | 0,484 | 0,655 | 0,556 | 0,522 | 0,702 | 0,084 |
+| T2.2 PhoBERT s13 | 0,463 | 0,633 | 0,528 | 0,469 | 0,635 | 0,539 | 0,519 | 0,706 | 0,087 |
+| T2.2 PhoBERT s2026 | 0,466 | 0,613 | 0,526 | 0,480 | 0,627 | 0,544 | 0,527 | 0,711 | 0,085 |
+| T2.2 XLM-R | 0,453 | 0,604 | 0,514 | 0,467 | 0,622 | 0,533 | 0,512 | 0,701 | 0,088 |
+| T2.3 Weighted BCE | 0,461 | 0,640 | 0,527 | 0,461 | 0,647 | 0,539 | 0,521 | 0,698 | 0,089 |
+| T2.4 Focal | 0,470 | 0,612 | 0,530 | 0,500 | 0,634 | 0,559 | 0,531 | 0,710 | 0,081 |
+| T2.4 ASL | 0,454 | 0,640 | 0,529 | 0,474 | 0,661 | 0,552 | 0,530 | 0,694 | 0,086 |
+| T2.6 PhoBERT title | 0,458 | 0,623 | 0,523 | 0,471 | 0,639 | 0,542 | 0,509 | 0,701 | 0,087 |
+| **Ensemble 3 seed PhoBERT** | **0,482** | 0,605 | **0,534** | **0,506** | 0,627 | **0,560** | **0,534** | 0,717 | **0,079** |
+| *Tham chiếu: đoán toàn 0* | *0* | *0* | *0* | *0* | *0* | *0* | – | ***0,726*** | *0,081* |
+
+**Theo từng nhãn** (ensemble 3 seed; số trong ngoặc là checkpoint s42):
+
+| Nhãn | Ngưỡng | Precision | Recall | F1 | AP | Số bài dương |
+|---|---:|---:|---:|---:|---:|---:|
+| curiosity | 0,29 | 0,565 (0,531) | 0,646 (0,694) | 0,603 (0,601) | 0,651 (0,634) | 1.057 |
+| exaggeration | 0,23 | 0,451 (0,444) | 0,629 (0,641) | 0,525 (0,525) | 0,542 (0,534) | 828 |
+| emotional | 0,30 | 0,557 (0,512) | 0,566 (0,624) | 0,561 (0,562) | 0,611 (0,594) | 622 |
+| question | 0,44 | 0,624 (0,622) | **0,897** (0,889) | **0,736** (0,732) | 0,697 (0,690) | 397 |
+| misleading | 0,13 | **0,214** (0,188) | 0,288 (0,274) | **0,245** (0,223) | 0,167 (0,158) | 274 |
+
+**Nhận xét:**
+- **Recall cao hơn precision ở mọi mô hình** (macro-R khoảng 0,60–0,64 so với macro-P khoảng 0,46). Ngưỡng tối ưu F1 đều thấp hơn 0,5, nên mô hình chọn cách "bắt rộng": bắt được nhiều bài thật, đổi lại báo nhầm nhiều hơn.
+- `question_based` dễ nhất (recall 0,90, vì có dấu hiệu bề mặt là dấu "?"). `misleading` khó nhất ở **cả hai phía**: cứ 5 bài mô hình gán thì chỉ 1 bài đúng, và chỉ bắt được 29% số bài thật.
+- **Exact match và Hamming không phân biệt được các mô hình.** Mô hình đoán toàn 0 có exact match 0,726, **cao hơn mọi mô hình**, và Hamming 0,081, ngang ensemble. Lý do là đa số bài không có nhãn nào. Vì vậy hai chỉ số này chỉ để tham khảo, không dùng để chọn mô hình.
+- Thứ hạng các mô hình theo macro-P, macro-R và micro-F1 giống kết luận ở mục 4–5: fine-tune ≫ đóng băng, PhoBERT > XLM-R, các loss gần như ngang nhau sau khi chọn ngưỡng.
+
+**Điểm mạnh:**
+- Đủ các chỉ số mà đề tài yêu cầu (Accuracy, Precision, Recall, F1), kèm mAP không phụ thuộc ngưỡng.
+- Có dòng tham chiếu "đoán toàn 0" để giải thích vì sao không dùng Accuracy làm chỉ số chính.
+
+**Điểm yếu:**
+- Các chỉ số đều tính trên một tập test duy nhất. Chỉ có T2.2 PhoBERT chạy 3 seed để đo độ dao động.
+
+### 8.2. Cross-domain: theo nguồn báo, chuyên mục và prompt gán nhãn
+
+Mô hình: ensemble 3 seed PhoBERT. Mỗi nhóm có khoảng tin cậy 95% cho macro-F1 (bootstrap 300 lần). Chỉ báo cáo nhóm có từ 150 bài trở lên.
+
+![macro-F1 theo nguồn báo](figures/dl/fig_cross_domain_nguon_bao.png)
+
+| Nhóm | Số bài | Tỉ lệ bài có nhãn | macro-F1 [95% CI] | mAP |
+|---|---:|---:|---|---:|
+| Mọi bài nhãn `fast-v1` (97% đến từ afamily, soha, docnhanh, eva, kenh14, saostar) | 3.191 | 48,5% | **0,557** [0,540; 0,574] | 0,574 |
+| Bài nhãn `v4.1` của các báo không chính thống (cafef, phunuvietnam, 2 báo sức khỏe và vài báo nhỏ) | 870 | – | 0,462 | 0,488 |
+| 9 báo chính thống, nhãn `v4.1` (vnexpress, tuoitre, dantri, thanhnien, znews…) | 3.832 | 12,1% | **0,355** [0,320; 0,390] | 0,339 |
+
+- **Cao nhất:** afamily 0,585, soha 0,559, docnhanh 0,552. **Thấp nhất:** suckhoedoisong 0,150, vnexpress 0,203, tuoitre 0,223.
+- Với nhandan và baochinhphu, F1 = 0, nhưng chỉ 2–3% số bài ở đây có nhãn (3 và 13 bài), quá ít để kết luận.
+- **Theo chuyên mục** (chỉ có ở các báo v4.1): Sức khỏe 0,457 tốt nhất; Thế giới 0,255 và Pháp luật 0,286 kém nhất. 4.641 bài không có chuyên mục, chủ yếu là các báo giải trí; nhóm này đạt 0,552.
+
+**Hai yếu tố chồng lên nhau:**
+1. **Prompt gán nhãn:** 6 báo đứng đầu chính là 6 báo duy nhất (trong các báo có từ 150 bài test) có nhãn `fast-v1`. Toàn bộ báo chính thống đều có nhãn `v4.1`.
+2. **Nguồn báo:** khi giữ cố định prompt `v4.1`, báo chính thống vẫn kém các báo khác (0,355 so với 0,462). Vậy văn phong báo chính thống tự nó cũng khó hơn: ít bài clickbait, và clickbait ở đây kín đáo hơn.
+
+Mô hình tổng quát hóa kém nhất ở **báo chính thống**: đúng nơi clickbait hiếm, dạng nhẹ, và nhãn được gán theo định nghĩa chặt hơn.
+
+**Điểm mạnh:**
+- Không phải train lại. Có khoảng tin cậy cho từng nhóm.
+- Tách được một phần ảnh hưởng của prompt ra khỏi ảnh hưởng của nguồn báo.
+
+**Điểm yếu:**
+- Đây là đánh giá **theo nhóm trên cùng một mô hình** (train trên mọi báo). Chưa phải cross-domain đúng nghĩa (train trên nhóm báo A, test trên nhóm báo B chưa từng thấy). Muốn làm vậy phải train lại.
+- Nguồn báo và prompt vẫn chưa tách hết được, vì không có báo chính thống nào gán bằng `fast-v1`.
+- Nhóm có ít bài dương thì F1 rất nhiễu, khoảng tin cậy rộng tới ±0,1.
+
+### 8.3. Explainability: mô hình dựa vào đâu để dự đoán
+
+Dùng hai cách bổ sung cho nhau:
+
+| | (a) Tương quan từ – xác suất | (b) Occlusion trên chính mô hình |
+|---|---|---|
+| Cách làm | Với mỗi cụm 1–2 âm tiết xuất hiện trong ≥ 30 tiêu đề: xác suất TB của bài **có** cụm đó trừ xác suất TB của bài **không có** | Bỏ lần lượt từng từ (token `pyvi`) khỏi tiêu đề, giữ nguyên nội dung, chạy lại mô hình, đo xác suất giảm bao nhiêu. Thêm hai phép bỏ hẳn tiêu đề / bỏ hẳn nội dung |
+| Đo được | Từ **đi kèm** với dự đoán cao | Từ mà mô hình **thật sự dùng** (quan hệ nhân quả với đầu ra) |
+| Chi phí | Vài giây, không cần GPU | Khoảng 128 nghìn lượt suy luận (104.064 lượt bỏ từ + 3 × 7.893 lượt đầy đủ / bỏ tiêu đề / bỏ nội dung), chạy trên Kaggle T4 |
+
+Phép (b) cùng ý tưởng với SHAP (gán điểm đóng góp cho từng từ), nhưng chỉ bỏ từng từ một nên không tính tương tác giữa các từ.
+
+**Mô hình dựa vào tiêu đề hay nội dung?** (checkpoint s42, toàn bộ tập test)
+
+| Đầu vào | macro-F1 | curiosity | exagg. | emotional | question | misleading |
+|---|---:|---:|---:|---:|---:|---:|
+| Đầy đủ | **0,528** | 0,600 | 0,525 | 0,562 | 0,732 | 0,223 |
+| Bỏ nội dung (chỉ tiêu đề) | 0,447 | 0,547 | 0,365 | 0,444 | 0,722 | 0,158 |
+| Bỏ tiêu đề (chỉ nội dung) | 0,249 | 0,358 | 0,332 | 0,377 | **0,066** | 0,111 |
+
+- Bỏ tiêu đề làm macro-F1 **giảm một nửa**; `question_based` gần như mất hẳn. Bỏ nội dung chỉ giảm 0,08. **Tiêu đề mang phần lớn tín hiệu**, khớp với kết quả T2.6 (mục 5.1).
+- Khi bỏ nội dung, xác suất trung bình của `exaggeration` tăng từ 0,11 lên 0,25. Nội dung đóng vai trò "phanh": giúp mô hình bỏ qua các tiêu đề nghe giật gân nhưng nội dung bình thường.
+- Mô hình này luôn được train với cặp (tiêu đề, nội dung), nên bỏ một phần là đưa vào dạng đầu vào chưa từng gặp. Mức giảm 0,08 vì thế là cận trên. Mô hình train riêng cho tiêu đề (T2.6) chỉ kém 0,006.
+
+**Từ trong tiêu đề được mô hình dùng nhiều nhất** (occlusion, trung bình trên các bài được dự đoán có nhãn):
+
+![Occlusion trên tiêu đề](figures/dl/fig_occlusion_top_words.png)
+
+| Nhãn | Từ quan trọng nhất (mức giảm xác suất khi bỏ từ) | Nhận xét |
+|---|---|---|
+| curiosity | bí ẩn (0,34), sự thật (0,28), bất ngờ (0,25), kỳ lạ, bí mật, tiết lộ, lý do, "này" | Đúng định nghĩa "giấu thông tin". "này" là từ chỉ trỏ kiểu "3 thứ **này**" |
+| exaggeration | sốc (0,15), khó, chưa, đời, "!", đỉnh, cực, siêu, nhất | Từ cường điệu và dấu chấm than |
+| emotional | sốc (0,24), khóc (0,12), ly hôn, ung thư, sợ, chết, tử vong | Từ cảm xúc mạnh và chủ đề bi kịch |
+| question | **? (0,46)**, các từ còn lại < 0,02 | Gần như chỉ dựa vào dấu hỏi |
+| misleading | ? (0,03), này, bất ngờ, ung thư, có thể… — **mọi từ đều < 0,035** | Không có từ nào quyết định |
+
+**So sánh (a) và (b):**
+- Hai cách khớp nhau ở các từ "tín hiệu thật": `?`, `bất ngờ`, `tiết lộ`, `sốc`, `khóc`.
+- Khác nhau ở các từ chỉ **chủ đề**. Ví dụ "con giáp": theo (a) nó làm xác suất `exaggeration` tăng +0,58, nhưng theo (b) bỏ từ này đi xác suất chỉ giảm 0,02. Mô hình không dựa vào chữ "con giáp" mà vào toàn bộ ngữ cảnh bài tử vi. Phân tích tương quan đơn thuần sẽ kết luận sai ở đây.
+
+**Vì sao `misleading` khó:**
+- Bỏ một từ bất kỳ, xác suất `misleading` chỉ thay đổi trung bình tối đa 0,008 mỗi bài. Chỉ **2%** số bài có một từ làm thay đổi > 0,05 (so với 17–21% ở curiosity, exaggeration, emotional).
+- Các từ có ảnh hưởng nhiều nhất lại là từ mượn của nhãn khác (`?`, `bất ngờ`) và từ chủ đề sức khỏe (`ung thư`, `có thể`).
+- Nghĩa là mô hình **chưa học được dấu hiệu riêng** của `misleading`. Điều này khớp với định nghĩa của nhãn: "gây hiểu lầm" là quan hệ giữa tiêu đề và nội dung, không nằm trong từ ngữ của tiêu đề.
+
+**Đọc ví dụ** (`occlusion_vi_du.csv`, 5 bài đúng chắc nhất và 5 bài sai nặng nhất cho mỗi nhãn, mỗi loại TP / FN / FP):
+- **FN với xác suất khoảng 0,005** thường là tiêu đề tin tức bình thường nhưng lại mang nhãn, ví dụ *"Thủ tướng: Khánh thành tuyến cao tốc từ Cao Bằng tới Cà Mau vào 19/12/2025"* được gán `exaggeration`, hay *"Tin tài chính hôm nay 19/4: Giá vàng hạ nhiệt…"* được gán `curiosity`. Không từ nào có ảnh hưởng, và các nhãn này nhiều khả năng **gán sai**.
+- **FP của `question_based`** đều là tiêu đề kết thúc bằng "?" nhưng không mang nhãn, ví dụ *"Công ty của Jennie bị chỉ trích thiếu năng lực và tệ hơn cả YG?"* (dấu "?" đóng góp 0,88). Trong khi đó *"Từ Hy Viên và chồng Hàn Quốc ly hôn sau 2 năm cưới?"*, cùng dạng câu, lại mang nhãn (TP, xác suất 0,91). Đây là chỗ định nghĩa nhãn chưa nhất quán ("câu hỏi tu từ để câu view" so với "đưa tin chưa xác nhận").
+- Hai ví dụ trên củng cố kết luận ở mục 7: **một phần đáng kể "lỗi" là do nhãn**, không phải do mô hình.
+
+**Điểm mạnh:**
+- Phép (b) chạy trên chính mô hình nộp, trên toàn bộ 7.893 bài test, nên kết luận ổn định.
+- Hai cách đối chiếu nhau, bóc được các từ chỉ chủ đề (tương quan giả).
+- Giải thích được bằng cơ chế vì sao `question_based` dễ, vì sao `misleading` khó, và vì sao mô hình chỉ tiêu đề gần ngang mô hình đầy đủ.
+
+**Điểm yếu:**
+- Occlusion chỉ bỏ **từng từ một**: không thấy được tương tác (hai từ cùng có mặt mới có tác dụng), và không giải thích phần nội dung ở mức từ.
+- Bỏ từ làm câu sai ngữ pháp, nên đầu vào lệch khỏi phân bố lúc train.
+- Chưa dùng SHAP hay Integrated Gradients đầy đủ. Hai cách này chính xác hơn nhưng cần cài thêm thư viện và tốn tài nguyên hơn nhiều.
+
+## 9. Kết luận
 
 1. **Cấu hình cho điểm cao nhất:** fine-tune PhoBERT, đầu vào tiêu đề + nội dung, loss BCE, ngưỡng riêng từng nhãn. Kết quả mAP 0,522 ± 0,004, macro-F1 0,527 ± 0,002 (3 seed). Ensemble 3 seed đạt 0,533 / 0,534.
 2. **Cấu hình nên dùng khi triển khai hoặc khi ít dữ liệu:** chỉ dùng tiêu đề.
@@ -343,24 +485,35 @@ Model phân tích: ensemble 3 seed PhoBERT + BCE, ngưỡng riêng từng nhãn.
 3. **Chọn ngưỡng quan trọng hơn chọn loss:** +0,07 so với ≤ 0,003 macro-F1. Focal và ASL chỉ tăng mAP nhẹ.
 4. **PhoBERT tốt hơn XLM-R** có ý nghĩa thống kê, lại nhẹ và nhanh hơn.
 5. **Cấu hình mốc đã gần tối ưu cục bộ** (thí nghiệm A và C). Điểm nghẽn là **overfit** và **chất lượng nhãn**: nhãn `misleading_presentation` và sự lệch giữa hai prompt gán nhãn. Không phải lượng dữ liệu hay siêu tham số.
+6. **Đánh giá đủ chỉ số (mục 8.1):** mô hình thiên về recall (macro-R 0,61 so với macro-P 0,48 ở ensemble). Exact match và Hamming không dùng để chọn mô hình được, vì mô hình đoán toàn 0 đã đạt exact match 0,726.
+7. **Khả năng tổng quát hóa (mục 8.2):** macro-F1 dao động từ 0,15 đến 0,59 giữa các nguồn báo. Mô hình kém nhất ở **báo chính thống** (0,355 so với 0,557 ở các báo giải trí nhãn `fast-v1`). Một phần do prompt gán nhãn, một phần do chính văn phong của nguồn báo.
+8. **Mô hình dựa vào đâu (mục 8.3):** chủ yếu là tiêu đề (bỏ tiêu đề thì macro-F1 giảm một nửa). Các từ mô hình dùng khớp với định nghĩa nhãn (`?`, bí ẩn, bất ngờ, sốc, khóc…). Riêng `misleading` không có từ nào quyết định, nên muốn cải thiện nhãn này phải đối chiếu tiêu đề với nội dung.
 
 **Hạn chế chung:**
 - Phần lớn cấu hình chỉ chạy 1 seed.
 - Nhãn do LLM sinh với hai prompt lệch nhau.
 - Mô hình chỉ đọc 256 token đầu của bài.
 - Mô hình hiệu chỉnh xác suất kém.
+- Cross-domain mới là đánh giá theo nhóm, chưa có thí nghiệm train trên một nhóm báo rồi test trên nhóm khác.
 
 **Hướng phát triển:**
 - Đo độ đồng thuận giữa hai prompt gán nhãn.
 - Xây mô hình đối chiếu tiêu đề với nội dung cho nhãn `misleading`.
 - Chạy thêm seed cho Focal và ASL.
 - Thử các cách chống overfit.
+- Cross-domain đúng nghĩa: train trên báo giải trí, test trên báo chính thống và ngược lại (cần cùng một prompt gán nhãn).
 
-## 9. File kèm theo
+## 10. File kèm theo
 
 | File | Nội dung |
 |---|---|
-| `notebooks/3_type_transformer.ipynb` | Notebook chạy trên Kaggle: các ô 1–3 chuẩn bị dữ liệu, ô 12–19 chạy và vẽ thí nghiệm bổ sung A / B / C (có output). Các ô T2.1–T2.6 (ô 4–11) được chạy ở một notebook Kaggle khác, nên trong bản này không có output |
+| `notebooks/notebook89edbe6783.ipynb` | Notebook Kaggle chạy **T2.1–T2.6** (có output) |
+| `notebooks/3_1_type_transformer.ipynb` | Notebook Kaggle: các ô 1–3 chuẩn bị dữ liệu, ô 12–19 chạy và vẽ thí nghiệm bổ sung A / B / C (có output). Các ô T2.1–T2.6 (ô 4–11) không có output ở bản này, xem notebook trên |
+| `notebooks/3_2_explain_occlusion.ipynb` | Notebook Kaggle chạy occlusion và ablation cho mục 8.3 |
+| `results/3_deep_learning/gd6/danh_gia_day_du/` | Bảng đủ chỉ số của mọi mô hình (`bang1`) và theo từng nhãn (`bang2`), mục 8.1 |
+| `results/3_deep_learning/gd6/cross_domain/` | Kết quả theo nguồn báo, chuyên mục, nhóm báo, prompt, nhóm báo × prompt (`bang3a`–`bang3e`), mục 8.2 |
+| `results/3_deep_learning/gd6/explainability/` | Tương quan từ (a); occlusion (b): `ablation_tieu_de_noi_dung.csv`, `occlusion_tu_quan_trong_global.csv`, `occlusion_vi_du.csv`, `occlusion_tung_tu.csv.gz` (mọi lượt bỏ từ), mục 8.3 |
+| `results/3_deep_learning/gd6/scripts/` | `gd6_eval.py` (mục 8.1, 8.2, 8.3a), `explain_occlusion.py` (mục 8.3b), `fig_cross_domain.py` (hình theo nguồn báo) |
 | `results/3_deep_learning/runs_T2/<run>/` | `metrics.json`, `config.yaml`, `probs_val.csv`, `probs_test.csv` của 12 run chính |
 | `results/3_deep_learning/runs_bo_sung_ABC/<run>/` | `metrics.json`, `config.yaml` của 18 run bổ sung |
 | `results/3_deep_learning/results_bo_sung_ABC.csv` | Bảng tổng hợp 18 run bổ sung (Kaggle) |

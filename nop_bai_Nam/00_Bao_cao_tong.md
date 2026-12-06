@@ -13,7 +13,7 @@ Báo cáo này chỉ tóm tắt kết quả nổi bật và kết luận. Chi ti
 |---|---|
 | [01 – Cào và tiền xử lý văn bản](01_Cao_text_va_tien_xu_ly.md) | Quy trình cào, 3 phiên bản crawler, phễu dữ liệu, làm sạch |
 | [02 – Cào và tiền xử lý ảnh](02_Cao_anh_va_tien_xu_ly.md) | Trích link và tải ảnh, chuẩn hoá, ảnh mặc định, ảnh trùng, các hằng số |
-| [03 – Deep learning](03_Deep_learning_phan_loai_kieu.md) | Mô hình, các thí nghiệm T2.1–T2.6 và A/B/C, phân tích lỗi |
+| [03 – Deep learning](03_Deep_learning_phan_loai_kieu.md) | Mô hình, các thí nghiệm T2.1–T2.6 và A/B/C, phân tích lỗi, đánh giá đủ chỉ số, cross-domain, explainability |
 
 ---
 
@@ -25,7 +25,8 @@ Báo cáo này chỉ tóm tắt kết quả nổi bật và kết luận. Chi ti
 | Tiền xử lý văn bản | **27.935 bài × 35 cột**. Mọi bước sửa và loại đều có nhật ký; tiêu đề không bị sửa chữ |
 | Cào ảnh | **27.889 ảnh đại diện** (99,9%, 8,7 GB) trong 49 phút, không bị báo nào chặn |
 | Tiền xử lý ảnh | **27.798 ảnh dùng được** (99,53% số bài), chuẩn hoá về JPEG/RGB, cạnh dài ≤ 800 px, còn 2,2 GB |
-| Phân loại kiểu clickbait | Fine-tune PhoBERT + ngưỡng riêng từng nhãn: **mAP 0,522, macro-F1 0,527** (3 seed). Ensemble 3 seed: **0,533 / 0,534** |
+| Phân loại kiểu clickbait | Fine-tune PhoBERT + ngưỡng riêng từng nhãn: **mAP 0,522, macro-F1 0,527** (3 seed). Ensemble 3 seed: **0,533 / 0,534**, macro-P 0,48, macro-R 0,61 |
+| Đánh giá mô hình | macro-F1 theo nguồn báo từ 0,15 đến 0,59; kém nhất ở báo chính thống (0,355). Mô hình dựa chủ yếu vào tiêu đề: bỏ tiêu đề thì macro-F1 giảm từ 0,528 xuống 0,249 |
 
 ![Sơ đồ cào](figures/cao_text/so_do_cao.png)
 
@@ -57,6 +58,9 @@ Báo cáo này chỉ tóm tắt kết quả nổi bật và kết luận. Chi ti
 | Train lâu hơn có tốt hơn? | Không. Mô hình overfit sau epoch 2; chạy 8 epoch kém hơn 4 epoch có ý nghĩa (−0,009 mAP) |
 | Cần bao nhiêu dữ liệu? | Fine-tune chỉ vượt "đóng băng + chỉ tiêu đề" khi có từ khoảng 8–9 nghìn bài trở lên |
 | Đổi siêu tham số? | Trong 7 biến thể, không biến thể nào tốt hơn mốc. lr 5e-5, mean pooling và batch 64 kém hơn có ý nghĩa. `max_length` 128 kém không đáng kể (−0,004 mAP) mà nhanh hơn 1,75 lần |
+| Precision hay recall? | Mô hình thiên về recall (0,61 so với 0,48). Exact match không dùng để chọn mô hình được: đoán toàn 0 đã đạt 0,726 |
+| Tổng quát hóa giữa các nguồn báo? | Kém ở báo chính thống (macro-F1 0,355 so với 0,557 ở báo giải trí). Nguyên nhân gồm cả prompt gán nhãn lẫn văn phong của nguồn báo |
+| Mô hình dựa vào đâu? | Occlusion: chủ yếu tiêu đề, đúng các từ của định nghĩa nhãn (`?`, bí ẩn, bất ngờ, sốc, khóc). `misleading` không có từ nào quyết định |
 
 ## 3. Kết luận
 
@@ -68,6 +72,8 @@ Báo cáo này chỉ tóm tắt kết quả nổi bật và kết luận. Chi ti
 4. **Điểm nghẽn hiện tại là chất lượng nhãn**, không phải lượng dữ liệu hay siêu tham số:
    - Nhãn `misleading_presentation` chỉ đạt AP khoảng 0,16, recall 29%.
    - Mô hình kém hẳn trên phần dữ liệu gán bằng prompt `v4.1` (mAP 0,38 so với 0,57 trên phần `fast-v1`).
+   - Explainability củng cố điều này: nhiều lỗi "nặng nhất" là tiêu đề tin tức bình thường nhưng lại mang nhãn clickbait, và các tiêu đề cùng dạng câu hỏi lúc có nhãn lúc không.
+5. **Khả năng tổng quát hóa còn hạn chế ở báo chính thống**, nơi clickbait hiếm và kín đáo. Đánh giá hiện mới theo nhóm trên cùng một mô hình, chưa train trên nhóm báo này rồi test trên nhóm báo khác.
 
 ## 4. Điểm mạnh và điểm yếu
 
@@ -76,12 +82,14 @@ Báo cáo này chỉ tóm tắt kết quả nổi bật và kết luận. Chi ti
 - Mọi ngưỡng tiền xử lý (văn bản và ảnh) đều chốt từ phân bố dữ liệu thật và đều truy vết được.
 - Thí nghiệm có kiểm soát: mỗi lần chỉ đổi một yếu tố, cùng tập test, có kiểm định paired bootstrap. Kết luận lặp lại được qua hai đợt dữ liệu (28 nghìn và 52 nghìn bài).
 - Đưa ra được khuyến nghị thực tế: chọn ngưỡng, dùng mô hình chỉ tiêu đề khi triển khai, ngưỡng dữ liệu tối thiểu để fine-tune.
+- Đánh giá mô hình đủ chỉ số, theo nguồn báo và chuyên mục, có explainability chạy trên chính mô hình nộp.
 
 **Điểm yếu**
 - Chuyên mục chưa cân bằng hết (VietNamNet thiếu Pháp luật và Giải trí). Parser của Dân Trí cần đối chiếu lại.
 - Ảnh mới được làm sạch, chưa có thí nghiệm nào chứng minh ảnh giúp phân loại.
 - Phần lớn thí nghiệm chỉ chạy 1 seed. Mô hình chỉ đọc 256 token đầu và hiệu chỉnh xác suất kém.
 - Nhãn do LLM sinh bằng hai prompt lệch nhau; chưa có người gán lại nhãn để đo độ nhiễu.
+- Cross-domain mới là đánh giá theo nhóm. Explainability chỉ bỏ từng từ một (occlusion), chưa dùng SHAP đầy đủ.
 
 ## 5. Hướng phát triển
 
