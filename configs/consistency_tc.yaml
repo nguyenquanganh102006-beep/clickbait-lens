@@ -1,0 +1,31 @@
+format_version: '1.0'
+run_mode: experiment
+task: consistency
+seed: 20261124
+data:
+  dataset_version: '1.0'
+  image_root: null
+  relations_trained: [tc]
+model:
+  name: e5s-chunk-mlp
+  encoder_id: intfloat/multilingual-e5-small
+  encoder_revision: null
+  tokenizer: same as encoder_id
+  chunking:
+    target_chars: 500
+    max_chunks: 16
+    max_seq_length: 192
+  fusion: concat[t*c_top, abs(t-c_top), t*c_mean, 6 similarity stats] -> Linear -> GELU -> Dropout
+  hidden_dim: 256
+  dropout: 0.3
+training:
+  batch_size: 256
+  epochs: 40
+  patience: 6
+  learning_rate: 0.001
+  weight_decay: 0.01
+  class_weight_alpha: 0.5
+  precision: fp32
+  device: cpu
+  checkpoint_selection: best mean PR-AUC of Inconsistent and Insufficient Evidence on validation
+  threshold: additive logit offsets for classes 1 and 2, grid-searched on validation for 3-class macro-F1
