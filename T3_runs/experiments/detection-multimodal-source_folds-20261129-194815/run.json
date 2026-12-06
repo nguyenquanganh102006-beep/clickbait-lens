@@ -1,0 +1,202 @@
+{
+  "run_id": "detection-multimodal-source_folds-20261129-194815",
+  "git_sha": "65283f3fb699464042479276cebfcd048dc70ead",
+  "config": {
+    "format_version": "1.0",
+    "run_mode": "experiment",
+    "task": "detection",
+    "seed": 20261124,
+    "data": {
+      "dataset_version": "1.0",
+      "image_root": null
+    },
+    "model": {
+      "name": "frozen-embeddings-fusion",
+      "text_encoder": {
+        "id": "xlm-roberta-base",
+        "revision": null
+      },
+      "image_encoder": {
+        "id": "google/vit-base-patch16-224-in21k",
+        "revision": null
+      },
+      "hidden_dim": 512,
+      "dropout": 0.3
+    },
+    "training": {
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "epochs": 40,
+      "batch_size": 256,
+      "learning_rate": 0.001,
+      "weight_decay": 0.01,
+      "patience": 5
+    },
+    "experiments": [
+      {
+        "id": "D3.1",
+        "features": [
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "T",
+        "features": [
+          "title_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.2",
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "C",
+        "features": [
+          "content_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.3",
+        "features": [
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.4",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "G_TI",
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "G_TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "D3.5",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "L_TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "late"
+      },
+      {
+        "id": "L_TCI",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "late"
+      }
+    ],
+    "source_fold_seeds": [
+      0,
+      1,
+      2
+    ],
+    "source_fold_experiments": [
+      "D3.1",
+      "T",
+      "D3.2",
+      "TC",
+      "D3.4"
+    ],
+    "source_folds": {
+      "A": [
+        "kenh14.vn",
+        "nhandan.vn",
+        "tiim.com.vn",
+        "cafef.vn"
+      ],
+      "B": [
+        "afamily.vn",
+        "vnexpress.net",
+        "phunuvietnam.vn",
+        "yan.vn"
+      ],
+      "C": [
+        "soha.vn",
+        "tienphong.vn",
+        "thanhnien.vn",
+        "suckhoedoisong.vn",
+        "nguoiduatin.vn"
+      ],
+      "D": [
+        "eva.vn",
+        "tuoitre.vn",
+        "znews.vn",
+        "giadinh.suckhoedoisong.vn"
+      ],
+      "E": [
+        "docnhanh.vn",
+        "saostar.vn",
+        "dantri.com.vn",
+        "vietnamnet.vn"
+      ]
+    }
+  },
+  "mode": "source_folds",
+  "python": "3.12.10",
+  "torch": "2.6.0+cpu",
+  "numpy": "2.3.5",
+  "cuda": null,
+  "dataset_manifest_sha256": null,
+  "split_assignments_sha256": null,
+  "argv": [
+    "D:\\clickbait-lens\\src\\detection\\multimodal\\run_experiments.py",
+    "--config",
+    "configs/detection_multimodal.yaml",
+    "--cache-dir",
+    "D:\\clickbait\\cache_by_split",
+    "--mode",
+    "source_folds",
+    "--out-root",
+    "D:\\clickbait\\T3_runs"
+  ]
+}

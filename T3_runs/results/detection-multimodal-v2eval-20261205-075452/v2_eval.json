@@ -1,0 +1,2469 @@
+{
+  "run_id": "detection-multimodal-v2eval-20261205-075452",
+  "official_benchmark": false,
+  "target_origin": "pseudo",
+  "config": {
+    "format_version": "1.0",
+    "run_mode": "experiment",
+    "task": "detection",
+    "seed": 20261124,
+    "data": {
+      "dataset_version": "1.0",
+      "image_root": null
+    },
+    "model": {
+      "name": "frozen-embeddings-fusion",
+      "text_encoder": {
+        "id": "xlm-roberta-base",
+        "revision": null
+      },
+      "image_encoder": {
+        "id": "google/vit-base-patch16-224-in21k",
+        "revision": null
+      },
+      "hidden_dim": 512,
+      "dropout": 0.3
+    },
+    "training": {
+      "seeds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "epochs": 40,
+      "batch_size": 256,
+      "learning_rate": 0.001,
+      "weight_decay": 0.01,
+      "patience": 5
+    },
+    "experiments": [
+      {
+        "id": "D3.1",
+        "features": [
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "T",
+        "features": [
+          "title_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.2",
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "C",
+        "features": [
+          "content_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.3",
+        "features": [
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "D3.4",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat"
+      },
+      {
+        "id": "G_TI",
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "G_TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "D3.5",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "gated"
+      },
+      {
+        "id": "L_TC",
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "late"
+      },
+      {
+        "id": "L_TCI",
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "late"
+      }
+    ],
+    "source_fold_seeds": [
+      0,
+      1,
+      2
+    ],
+    "source_fold_experiments": [
+      "D3.1",
+      "T",
+      "D3.2",
+      "TC",
+      "D3.4"
+    ],
+    "source_folds": {
+      "A": [
+        "kenh14.vn",
+        "nhandan.vn",
+        "tiim.com.vn",
+        "cafef.vn"
+      ],
+      "B": [
+        "afamily.vn",
+        "vnexpress.net",
+        "phunuvietnam.vn",
+        "yan.vn"
+      ],
+      "C": [
+        "soha.vn",
+        "tienphong.vn",
+        "thanhnien.vn",
+        "suckhoedoisong.vn",
+        "nguoiduatin.vn"
+      ],
+      "D": [
+        "eva.vn",
+        "tuoitre.vn",
+        "znews.vn",
+        "giadinh.suckhoedoisong.vn"
+      ],
+      "E": [
+        "docnhanh.vn",
+        "saostar.vn",
+        "dantri.com.vn",
+        "vietnamnet.vn"
+      ]
+    }
+  },
+  "transfer": {
+    "protocol": "transfer",
+    "eval_set": {
+      "n": 24512,
+      "pos_rate": 0.1439295039164491,
+      "n_in_v2_test": 3667,
+      "n_in_v2_val": 3636
+    },
+    "experiments": {
+      "T": {
+        "features": [
+          "title_xlmr"
+        ],
+        "fusion": "concat",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.4813965415622353,
+            "std": 0.01172487174287566
+          },
+          "macro": {
+            "mean": 0.6906011664577477,
+            "std": 0.0065033104010494905
+          },
+          "prauc": {
+            "mean": 0.46878883389036446,
+            "std": 0.013736559198599157
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.48999999999999994,
+          "f1": 0.4979846573917566,
+          "macro": 0.7022863068731217,
+          "prauc": 0.4852019407424863,
+          "roc_auc": 0.8234058162119848,
+          "prauc_lift": 3.3711082685600404
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.48999999999999994,
+          "f1": 0.5091225021720244,
+          "macro": 0.7088714564879206,
+          "prauc": 0.4999046284813704,
+          "roc_auc": 0.8314657456645287,
+          "prauc_lift": 3.5117821314965236
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.44999999999999996,
+          "f1": 0.5064102564102564,
+          "macro": 0.7025971755268502,
+          "prauc": 0.4999046284813704,
+          "roc_auc": 0.8314657456645287,
+          "prauc_lift": 3.5117821314965236
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.04300627484917641,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.42187434434890747,
+            "pred_pos_rate": 0.40597539543058,
+            "roc_auc": 0.865420386904762
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.2910018563270569,
+            "pred_pos_rate": 0.22727272727272727,
+            "roc_auc": 0.8046143917392709
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.475353866815567,
+            "pred_pos_rate": 0.4682875264270613,
+            "roc_auc": 0.8329764222366429
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.27549803256988525,
+            "pred_pos_rate": 0.19807692307692307,
+            "roc_auc": 0.9080791170634921
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.09475289285182953,
+            "pred_pos_rate": 0.015604681404421327,
+            "roc_auc": 0.8359481004070557
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.2759454846382141,
+            "pred_pos_rate": 0.21617852161785217,
+            "roc_auc": 0.8671621347402597
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.23906192183494568,
+            "pred_pos_rate": 0.14076576576576577,
+            "roc_auc": 0.7710268948655257
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.25845077633857727,
+            "pred_pos_rate": 0.17520325203252032,
+            "roc_auc": 0.8248387700341008
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.22121457755565643,
+            "pred_pos_rate": 0.1282155982033483,
+            "roc_auc": 0.8020670684842846
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.22646291553974152,
+            "pred_pos_rate": 0.13403263403263405,
+            "roc_auc": 0.8026925230315061
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.2612767517566681,
+            "pred_pos_rate": 0.18421052631578946,
+            "roc_auc": 0.7919590290574425
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.19548562169075012,
+            "pred_pos_rate": 0.08511465215701516,
+            "roc_auc": 0.774795617361989
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.23931066691875458,
+            "pred_pos_rate": 0.14957264957264957,
+            "roc_auc": 0.7811805438564897
+          }
+        ]
+      },
+      "D3.2": {
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.48135554246059487,
+            "std": 0.005316563980299249
+          },
+          "macro": {
+            "mean": 0.6888120564497513,
+            "std": 0.004175696194871864
+          },
+          "prauc": {
+            "mean": 0.4695470848702296,
+            "std": 0.004901743532286211
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.45999999999999996,
+          "f1": 0.4915296462381664,
+          "macro": 0.6959794782073845,
+          "prauc": 0.4812137429364784,
+          "roc_auc": 0.8226766136146924,
+          "prauc_lift": 3.3433988851641034
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.45999999999999996,
+          "f1": 0.493744787322769,
+          "macro": 0.6974021410126477,
+          "prauc": 0.491009531614512,
+          "roc_auc": 0.8267370819094957,
+          "prauc_lift": 3.449294928027616
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.44999999999999996,
+          "f1": 0.4914004914004914,
+          "macro": 0.6949068545665961,
+          "prauc": 0.491009531614512,
+          "roc_auc": 0.8267370819094957,
+          "prauc_lift": 3.449294928027616
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.04758458212018013,
+            "pred_pos_rate": 0.001563721657544957,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.427837997674942,
+            "pred_pos_rate": 0.4235500878734622,
+            "roc_auc": 0.8587859623015872
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.2957497537136078,
+            "pred_pos_rate": 0.24020376175548588,
+            "roc_auc": 0.8043156095753708
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.47242534160614014,
+            "pred_pos_rate": 0.492600422832981,
+            "roc_auc": 0.8261842959117456
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.2865027189254761,
+            "pred_pos_rate": 0.23461538461538461,
+            "roc_auc": 0.9012896825396826
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.09439367055892944,
+            "pred_pos_rate": 0.01950585175552666,
+            "roc_auc": 0.8428171641791045
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.2736656665802002,
+            "pred_pos_rate": 0.23709902370990238,
+            "roc_auc": 0.8761870941558442
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.24731960892677307,
+            "pred_pos_rate": 0.17454954954954954,
+            "roc_auc": 0.7928746070555363
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.26638519763946533,
+            "pred_pos_rate": 0.1975609756097561,
+            "roc_auc": 0.8368546340028401
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.2239943891763687,
+            "pred_pos_rate": 0.14291547570436913,
+            "roc_auc": 0.7996669498267329
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.23114033043384552,
+            "pred_pos_rate": 0.1456876456876457,
+            "roc_auc": 0.8030157275919989
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.27002570033073425,
+            "pred_pos_rate": 0.19736842105263158,
+            "roc_auc": 0.7785095035956082
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.20309890806674957,
+            "pred_pos_rate": 0.10649047804119705,
+            "roc_auc": 0.7730530973451327
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.23060137033462524,
+            "pred_pos_rate": 0.13791763791763792,
+            "roc_auc": 0.7723168797671675
+          }
+        ]
+      },
+      "TC": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "concat",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.47365694346700565,
+            "std": 0.009728562646072591
+          },
+          "macro": {
+            "mean": 0.6925888859138514,
+            "std": 0.00487634930042269
+          },
+          "prauc": {
+            "mean": 0.47406115278755595,
+            "std": 0.007788752947971578
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.5,
+          "f1": 0.48448825746593216,
+          "macro": 0.700037415539214,
+          "prauc": 0.4884524486873215,
+          "roc_auc": 0.8251655118617532,
+          "prauc_lift": 3.3936922965486462
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.5,
+          "f1": 0.4807121661721068,
+          "macro": 0.6988409794959854,
+          "prauc": 0.49199168591579595,
+          "roc_auc": 0.8332565831551634,
+          "prauc_lift": 3.456194467918053
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.35,
+          "f1": 0.5049130763416477,
+          "macro": 0.6979730911570159,
+          "prauc": 0.49199168591579595,
+          "roc_auc": 0.8332565831551634,
+          "prauc_lift": 3.456194467918053
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.03452354297041893,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.41749221086502075,
+            "pred_pos_rate": 0.39718804920913886,
+            "roc_auc": 0.8612484056122449
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.26416289806365967,
+            "pred_pos_rate": 0.18221003134796238,
+            "roc_auc": 0.805407160414152
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.4461462199687958,
+            "pred_pos_rate": 0.42283298097251587,
+            "roc_auc": 0.8279093662124162
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.2659750282764435,
+            "pred_pos_rate": 0.20384615384615384,
+            "roc_auc": 0.9074900793650794
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.08202493190765381,
+            "pred_pos_rate": 0.013003901170351105,
+            "roc_auc": 0.8588025780189958
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.25073662400245667,
+            "pred_pos_rate": 0.19177126917712692,
+            "roc_auc": 0.8761870941558442
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.20779003202915192,
+            "pred_pos_rate": 0.09572072072072071,
+            "roc_auc": 0.7741529863779253
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.2361365556716919,
+            "pred_pos_rate": 0.1467479674796748,
+            "roc_auc": 0.8341929741264164
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.18874603509902954,
+            "pred_pos_rate": 0.09718252347897101,
+            "roc_auc": 0.8096908161751817
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.200871542096138,
+            "pred_pos_rate": 0.10217560217560218,
+            "roc_auc": 0.806277039751616
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.2356896847486496,
+            "pred_pos_rate": 0.13964346349745332,
+            "roc_auc": 0.7806037336837405
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.14118154346942902,
+            "pred_pos_rate": 0.04508356004663817,
+            "roc_auc": 0.7809860935524653
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.20846061408519745,
+            "pred_pos_rate": 0.1048951048951049,
+            "roc_auc": 0.7694994219854654
+          }
+        ]
+      },
+      "D3.4": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.47036084510506504,
+            "std": 0.004597813749678705
+          },
+          "macro": {
+            "mean": 0.689340268772735,
+            "std": 0.0024064367359684768
+          },
+          "prauc": {
+            "mean": 0.46566094355691573,
+            "std": 0.0033165617652270393
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.4699999999999999,
+          "f1": 0.47666055563390214,
+          "macro": 0.6940811184436652,
+          "prauc": 0.47961933134038526,
+          "roc_auc": 0.8248486334583395,
+          "prauc_lift": 3.3323211592447626
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.4699999999999999,
+          "f1": 0.47746883988494726,
+          "macro": 0.6954185719055955,
+          "prauc": 0.48521516374106266,
+          "roc_auc": 0.833847437701393,
+          "prauc_lift": 3.4085900487327145
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.35,
+          "f1": 0.48875562218890556,
+          "macro": 0.6875444777611195,
+          "prauc": 0.48521516374106266,
+          "roc_auc": 0.833847437701393,
+          "prauc_lift": 3.4085900487327145
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.029053620994091034,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.41401252150535583,
+            "pred_pos_rate": 0.4007029876977153,
+            "roc_auc": 0.857076424319728
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.265619158744812,
+            "pred_pos_rate": 0.1971003134796238,
+            "roc_auc": 0.8029023699401241
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.4467930793762207,
+            "pred_pos_rate": 0.459830866807611,
+            "roc_auc": 0.8291693705386114
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.2693844735622406,
+            "pred_pos_rate": 0.21153846153846154,
+            "roc_auc": 0.9140625
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.08039985597133636,
+            "pred_pos_rate": 0.014304291287386216,
+            "roc_auc": 0.8512550881953865
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.2474275380373001,
+            "pred_pos_rate": 0.20850767085076707,
+            "roc_auc": 0.8819703733766234
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.21451935172080994,
+            "pred_pos_rate": 0.10585585585585586,
+            "roc_auc": 0.7818372336709746
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.23197205364704132,
+            "pred_pos_rate": 0.15528455284552845,
+            "roc_auc": 0.835702798257862
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.1862810105085373,
+            "pred_pos_rate": 0.0967741935483871,
+            "roc_auc": 0.8044483098040802
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.19673751294612885,
+            "pred_pos_rate": 0.10878010878010878,
+            "roc_auc": 0.8050720211737161
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.23695158958435059,
+            "pred_pos_rate": 0.1570458404074703,
+            "roc_auc": 0.7797067564584926
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.14833790063858032,
+            "pred_pos_rate": 0.050524679362611735,
+            "roc_auc": 0.7814622840286558
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.19961673021316528,
+            "pred_pos_rate": 0.09945609945609946,
+            "roc_auc": 0.7735786361180661
+          }
+        ]
+      },
+      "L_TC": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "late",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.4880332986472425,
+            "std": 6.206335383118183e-17
+          },
+          "macro": {
+            "mean": 0.696406817699855,
+            "std": 0.0
+          },
+          "prauc": {
+            "mean": 0.47575890433130086,
+            "std": 0.0
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.45,
+          "f1": 0.48803329864724243,
+          "macro": 0.696406817699855,
+          "prauc": 0.47575890433130086,
+          "roc_auc": 0.8218890912890763,
+          "prauc_lift": 3.305499507644231
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.45,
+          "f1": 0.49343832020997375,
+          "macro": 0.6999577322258074,
+          "prauc": 0.4878260730738243,
+          "roc_auc": 0.8204600137663017,
+          "prauc_lift": 3.426931436708264
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.39999999999999997,
+          "f1": 0.4964426877470356,
+          "macro": 0.6957415284179238,
+          "prauc": 0.4878260730738243,
+          "roc_auc": 0.8204600137663017,
+          "prauc_lift": 3.426931436708264
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.04024548456072807,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.3962184190750122,
+            "pred_pos_rate": 0.39103690685413006,
+            "roc_auc": 0.8523198341836735
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.2807488739490509,
+            "pred_pos_rate": 0.21630094043887146,
+            "roc_auc": 0.7988976930033184
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.46033215522766113,
+            "pred_pos_rate": 0.4915433403805497,
+            "roc_auc": 0.8183917369673371
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.27170655131340027,
+            "pred_pos_rate": 0.2153846153846154,
+            "roc_auc": 0.8940662202380952
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.09502332657575607,
+            "pred_pos_rate": 0.013003901170351105,
+            "roc_auc": 0.8460396879240163
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.2735592722892761,
+            "pred_pos_rate": 0.24267782426778242,
+            "roc_auc": 0.8720018262987013
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.24872876703739166,
+            "pred_pos_rate": 0.16666666666666666,
+            "roc_auc": 0.7783793223891023
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.25625351071357727,
+            "pred_pos_rate": 0.18292682926829268,
+            "roc_auc": 0.8260652317569226
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.20747646689414978,
+            "pred_pos_rate": 0.12331563903634137,
+            "roc_auc": 0.8078165662122622
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.2225133180618286,
+            "pred_pos_rate": 0.12432012432012432,
+            "roc_auc": 0.8029940957907059
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.2533518671989441,
+            "pred_pos_rate": 0.1761460101867572,
+            "roc_auc": 0.7894131022836346
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.19301511347293854,
+            "pred_pos_rate": 0.08161678973960358,
+            "roc_auc": 0.7773809523809524
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.23953795433044434,
+            "pred_pos_rate": 0.1487956487956488,
+            "roc_auc": 0.7754038840253049
+          }
+        ]
+      },
+      "L_TCI": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "late",
+        "seeds_all_new": {
+          "f1": {
+            "mean": 0.4851962958132255,
+            "std": 0.0
+          },
+          "macro": {
+            "mean": 0.6948795029372,
+            "std": 0.0
+          },
+          "prauc": {
+            "mean": 0.47544035396868745,
+            "std": 6.206335383118183e-17
+          }
+        },
+        "all_new": {
+          "n": 24512,
+          "pos_rate": 0.1439295039164491,
+          "thr": 0.45,
+          "f1": 0.4851962958132255,
+          "macro": 0.6948795029372,
+          "prauc": 0.4754403539686875,
+          "roc_auc": 0.8212053895614669,
+          "prauc_lift": 3.30328626884367
+        },
+        "new_in_v2_test": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.45,
+          "f1": 0.49471830985915494,
+          "macro": 0.7010538951683641,
+          "prauc": 0.48776323950377803,
+          "roc_auc": 0.8201883425007157,
+          "prauc_lift": 3.42649003689723
+        },
+        "new_in_v2_test_recalibrated": {
+          "n": 3667,
+          "pos_rate": 0.14235069539132805,
+          "thr": 0.39999999999999997,
+          "f1": 0.49050632911392406,
+          "macro": 0.6922053886096803,
+          "prauc": 0.48776323950377803,
+          "roc_auc": 0.8201883425007157,
+          "prauc_lift": 3.42649003689723
+        },
+        "per_source": [
+          {
+            "source": "baochinhphu.vn",
+            "n": 1279,
+            "pos_rate": 0.014073494917904612,
+            "mean_prob": 0.03803664818406105,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 1138,
+            "pos_rate": 0.22495606326889278,
+            "mean_prob": 0.39278626441955566,
+            "pred_pos_rate": 0.3875219683655536,
+            "roc_auc": 0.8535510558390023
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 2552,
+            "pos_rate": 0.19043887147335423,
+            "mean_prob": 0.28032630681991577,
+            "pred_pos_rate": 0.21551724137931033,
+            "roc_auc": 0.7987104561806078
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 946,
+            "pos_rate": 0.2917547568710359,
+            "mean_prob": 0.46228480339050293,
+            "pred_pos_rate": 0.4894291754756871,
+            "roc_auc": 0.8152498377676833
+          },
+          {
+            "source": "nguoiduatin.vn",
+            "n": 520,
+            "pos_rate": 0.13846153846153847,
+            "mean_prob": 0.27019184827804565,
+            "pred_pos_rate": 0.21923076923076923,
+            "roc_auc": 0.8958023313492063
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 769,
+            "pos_rate": 0.04161248374512354,
+            "mean_prob": 0.09264277666807175,
+            "pred_pos_rate": 0.011703511053315995,
+            "roc_auc": 0.8475661465400272
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 1434,
+            "pos_rate": 0.10739191073919108,
+            "mean_prob": 0.2752276659011841,
+            "pred_pos_rate": 0.24616457461645747,
+            "roc_auc": 0.8726105925324675
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 888,
+            "pos_rate": 0.07882882882882883,
+            "mean_prob": 0.24834588170051575,
+            "pred_pos_rate": 0.16891891891891891,
+            "roc_auc": 0.7782046804051694
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 2460,
+            "pos_rate": 0.18821138211382113,
+            "mean_prob": 0.2545306384563446,
+            "pred_pos_rate": 0.18008130081300813,
+            "roc_auc": 0.8258856967957335
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 2449,
+            "pos_rate": 0.1445487954267048,
+            "mean_prob": 0.20668792724609375,
+            "pred_pos_rate": 0.12372396896692528,
+            "roc_auc": 0.8079662365330421
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 2574,
+            "pos_rate": 0.13752913752913754,
+            "mean_prob": 0.22115370631217957,
+            "pred_pos_rate": 0.12043512043512043,
+            "roc_auc": 0.8027790502366773
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 2356,
+            "pos_rate": 0.16893039049235994,
+            "mean_prob": 0.25253206491470337,
+            "pred_pos_rate": 0.17487266553480477,
+            "roc_auc": 0.7895452748933636
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 2573,
+            "pos_rate": 0.0777302759424796,
+            "mean_prob": 0.19583626091480255,
+            "pred_pos_rate": 0.08628060629615235,
+            "roc_auc": 0.7759397387273493
+          },
+          {
+            "source": "znews.vn",
+            "n": 2574,
+            "pos_rate": 0.15345765345765347,
+            "mean_prob": 0.2360001802444458,
+            "pred_pos_rate": 0.14335664335664336,
+            "roc_auc": 0.7739457770083826
+          }
+        ]
+      }
+    },
+    "source_only_v1": {
+      "n": 24512,
+      "pos_rate": 0.1439295039164491,
+      "thr": 0.3,
+      "f1": 0.00748907842729353,
+      "macro": 0.44979470091615936,
+      "prauc": 0.15381193553685882,
+      "roc_auc": 0.5422549698809502,
+      "prauc_lift": 1.068661611076951
+    }
+  },
+  "retrain": {
+    "protocol": "retrain",
+    "eval_set": {
+      "n": 7893,
+      "pos_rate": 0.27429367794248066,
+      "n_new_articles": 3677,
+      "n_v1_articles": 4216
+    },
+    "experiments": {
+      "T": {
+        "features": [
+          "title_xlmr"
+        ],
+        "fusion": "concat",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6884365773397114,
+            "std": 0.003572212046910952
+          },
+          "macro": {
+            "mean": 0.7786801434953095,
+            "std": 0.0060932779142478756
+          },
+          "prauc": {
+            "mean": 0.7301599012590566,
+            "std": 0.004782995005486192
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5999999999999999,
+          "f1": 0.7009024495058015,
+          "macro": 0.787928766973526,
+          "prauc": 0.7389317432826923,
+          "roc_auc": 0.8770308246351941,
+          "prauc_lift": 2.693943764309603
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5999999999999999,
+          "f1": 0.5608170844939647,
+          "macro": 0.742731307899364,
+          "prauc": 0.546304667392133,
+          "roc_auc": 0.8483967851099831,
+          "prauc_lift": 3.826213832382615
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5999999999999999,
+          "f1": 0.7430807939614202,
+          "macro": 0.7768957007912147,
+          "prauc": 0.7880432367783066,
+          "roc_auc": 0.8622688560445385,
+          "prauc_lift": 2.0258477355227686
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.6293098330497742,
+            "pred_pos_rate": 0.6083815028901735,
+            "roc_auc": 0.8607012997868517
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.03504165634512901,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.4819847345352173,
+            "pred_pos_rate": 0.36180904522613067,
+            "roc_auc": 0.8816738816738817
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.3466380834579468,
+            "pred_pos_rate": 0.2264957264957265,
+            "roc_auc": 0.8354104662698413
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.5007340312004089,
+            "pred_pos_rate": 0.41452991452991456,
+            "roc_auc": 0.8091654752050569
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6758894920349121,
+            "pred_pos_rate": 0.6687898089171974,
+            "roc_auc": 0.8131092334689157
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5240615010261536,
+            "pred_pos_rate": 0.453416149068323,
+            "roc_auc": 0.7974990668159762
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.6122404932975769,
+            "pred_pos_rate": 0.5895522388059702,
+            "roc_auc": 0.8083547741566609
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.10176492482423782,
+            "pred_pos_rate": 0.015463917525773196,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.27525967359542847,
+            "pred_pos_rate": 0.14919354838709678,
+            "roc_auc": 0.8634860651865849
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.6496073007583618,
+            "pred_pos_rate": 0.6724137931034483,
+            "roc_auc": 0.8146680682461389
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.5217341780662537,
+            "pred_pos_rate": 0.4575757575757576,
+            "roc_auc": 0.8405113278208314
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.29352623224258423,
+            "pred_pos_rate": 0.1437908496732026,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.32771074771881104,
+            "pred_pos_rate": 0.1965065502183406,
+            "roc_auc": 0.8354497354497354
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.2549227774143219,
+            "pred_pos_rate": 0.11842105263157894,
+            "roc_auc": 0.8299961576228494
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.2811753749847412,
+            "pred_pos_rate": 0.12050739957716702,
+            "roc_auc": 0.8240548400498545
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.28904059529304504,
+            "pred_pos_rate": 0.14965986394557823,
+            "roc_auc": 0.801386940938133
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.22741200029850006,
+            "pred_pos_rate": 0.07246376811594203,
+            "roc_auc": 0.8148015986297459
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.27998465299606323,
+            "pred_pos_rate": 0.10993657505285412,
+            "roc_auc": 0.8450603318250377
+          }
+        ]
+      },
+      "D3.2": {
+        "features": [
+          "title_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6818776851964798,
+            "std": 0.0045558619119963565
+          },
+          "macro": {
+            "mean": 0.7724335855872706,
+            "std": 0.0058239717962900546
+          },
+          "prauc": {
+            "mean": 0.726136965972085,
+            "std": 0.004288202941033784
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5599999999999998,
+          "f1": 0.689874761197198,
+          "macro": 0.7789780126527751,
+          "prauc": 0.7363759328129207,
+          "roc_auc": 0.8730556191698814,
+          "prauc_lift": 2.684625975839438
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5599999999999998,
+          "f1": 0.5309417040358745,
+          "macro": 0.7235570837858487,
+          "prauc": 0.5215426506513392,
+          "roc_auc": 0.8396706550640561,
+          "prauc_lift": 3.6527853837047126
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5599999999999998,
+          "f1": 0.739154616240267,
+          "macro": 0.7725963321068994,
+          "prauc": 0.790855212505698,
+          "roc_auc": 0.8603479823132858,
+          "prauc_lift": 2.0330765706853797
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.6172134280204773,
+            "pred_pos_rate": 0.6170520231213873,
+            "roc_auc": 0.8543486437915326
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.03669193387031555,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.4569803476333618,
+            "pred_pos_rate": 0.37185929648241206,
+            "roc_auc": 0.8875901875901876
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.3448474705219269,
+            "pred_pos_rate": 0.24786324786324787,
+            "roc_auc": 0.812282986111111
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.4959353506565094,
+            "pred_pos_rate": 0.43162393162393164,
+            "roc_auc": 0.7922341786439913
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6619994640350342,
+            "pred_pos_rate": 0.7038216560509554,
+            "roc_auc": 0.8056031728321179
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5156764388084412,
+            "pred_pos_rate": 0.484472049689441,
+            "roc_auc": 0.8066442702500933
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.5992805361747742,
+            "pred_pos_rate": 0.5850746268656717,
+            "roc_auc": 0.8163861492281304
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.10525108873844147,
+            "pred_pos_rate": 0.01804123711340206,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.2847072184085846,
+            "pred_pos_rate": 0.2056451612903226,
+            "roc_auc": 0.8568729333963155
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.6340126395225525,
+            "pred_pos_rate": 0.6637931034482759,
+            "roc_auc": 0.8293846527047788
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.5095708966255188,
+            "pred_pos_rate": 0.44696969696969696,
+            "roc_auc": 0.8363398717045497
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.29526615142822266,
+            "pred_pos_rate": 0.13725490196078433,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.31084826588630676,
+            "pred_pos_rate": 0.18995633187772926,
+            "roc_auc": 0.8359126984126983
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.2508123517036438,
+            "pred_pos_rate": 0.13596491228070176,
+            "roc_auc": 0.8255133842804082
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.2668960392475128,
+            "pred_pos_rate": 0.11627906976744186,
+            "roc_auc": 0.8156211051100957
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.2751109302043915,
+            "pred_pos_rate": 0.14285714285714285,
+            "roc_auc": 0.777427146641733
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.2250344157218933,
+            "pred_pos_rate": 0.09109730848861283,
+            "roc_auc": 0.7925349700256922
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.27650177478790283,
+            "pred_pos_rate": 0.10359408033826638,
+            "roc_auc": 0.8189291101055807
+          }
+        ]
+      },
+      "TC": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "concat",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6892511566365869,
+            "std": 0.0025462566895378493
+          },
+          "macro": {
+            "mean": 0.7779730779879499,
+            "std": 0.004895026436463157
+          },
+          "prauc": {
+            "mean": 0.7350188010233085,
+            "std": 0.003785760818984626
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5399999999999998,
+          "f1": 0.697536108751062,
+          "macro": 0.7844965252186434,
+          "prauc": 0.7453050820021502,
+          "roc_auc": 0.8817863225257074,
+          "prauc_lift": 2.7171792204355527
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5399999999999998,
+          "f1": 0.5372585096596136,
+          "macro": 0.7284984107257698,
+          "prauc": 0.5410226776472732,
+          "roc_auc": 0.8538010635726371,
+          "prauc_lift": 3.7892197823029017
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5399999999999998,
+          "f1": 0.7456503728251864,
+          "macro": 0.7771070404969831,
+          "prauc": 0.7950156148063869,
+          "roc_auc": 0.8671995720345402,
+          "prauc_lift": 2.0437718487949557
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.6147846579551697,
+            "pred_pos_rate": 0.634393063583815,
+            "roc_auc": 0.8702052075061646
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.024892931804060936,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.450016051530838,
+            "pred_pos_rate": 0.4020100502512563,
+            "roc_auc": 0.8666666666666667
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.3104824721813202,
+            "pred_pos_rate": 0.22008547008547008,
+            "roc_auc": 0.8573288690476191
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.4886215329170227,
+            "pred_pos_rate": 0.42735042735042733,
+            "roc_auc": 0.8102189781021898
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6525092124938965,
+            "pred_pos_rate": 0.6926751592356688,
+            "roc_auc": 0.8161319443740047
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5015784502029419,
+            "pred_pos_rate": 0.45962732919254656,
+            "roc_auc": 0.8019783501306457
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.5995059609413147,
+            "pred_pos_rate": 0.6074626865671642,
+            "roc_auc": 0.8125714694110922
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.08607622236013412,
+            "pred_pos_rate": 0.010309278350515464,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.255769819021225,
+            "pred_pos_rate": 0.1935483870967742,
+            "roc_auc": 0.8787592505117303
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.6558085680007935,
+            "pred_pos_rate": 0.6939655172413793,
+            "roc_auc": 0.8160426942670009
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.5052788257598877,
+            "pred_pos_rate": 0.4696969696969697,
+            "roc_auc": 0.8365901590715266
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.27139660716056824,
+            "pred_pos_rate": 0.1437908496732026,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.2902163565158844,
+            "pred_pos_rate": 0.18777292576419213,
+            "roc_auc": 0.835383597883598
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.21895825862884521,
+            "pred_pos_rate": 0.1118421052631579,
+            "roc_auc": 0.822439482559877
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.24554595351219177,
+            "pred_pos_rate": 0.11839323467230443,
+            "roc_auc": 0.8374324885749898
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.25476351380348206,
+            "pred_pos_rate": 0.1360544217687075,
+            "roc_auc": 0.8067243260090385
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.18380208313465118,
+            "pred_pos_rate": 0.062111801242236024,
+            "roc_auc": 0.8316443048815302
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.25524988770484924,
+            "pred_pos_rate": 0.11205073995771671,
+            "roc_auc": 0.8368024132730015
+          }
+        ]
+      },
+      "D3.4": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "concat",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6873709428277465,
+            "std": 0.0019740629825049233
+          },
+          "macro": {
+            "mean": 0.7796660479481534,
+            "std": 0.002861215516193379
+          },
+          "prauc": {
+            "mean": 0.7316854352133476,
+            "std": 0.0021941466600373365
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5799999999999998,
+          "f1": 0.6977767994717147,
+          "macro": 0.7878281844908159,
+          "prauc": 0.7419227756376034,
+          "roc_auc": 0.8803452430103088,
+          "prauc_lift": 2.704848253167485
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5799999999999998,
+          "f1": 0.5238558909444986,
+          "macro": 0.7232840384072896,
+          "prauc": 0.5199519344740916,
+          "roc_auc": 0.8499861010394004,
+          "prauc_lift": 3.641644310592828
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5799999999999998,
+          "f1": 0.7485779294653014,
+          "macro": 0.7843784683941641,
+          "prauc": 0.7952846453045455,
+          "roc_auc": 0.8674942717012573,
+          "prauc_lift": 2.044463454026807
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.6175712943077087,
+            "pred_pos_rate": 0.6069364161849711,
+            "roc_auc": 0.8679650603920257
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.03266286477446556,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.45164212584495544,
+            "pred_pos_rate": 0.32663316582914576,
+            "roc_auc": 0.8744588744588745
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.329704225063324,
+            "pred_pos_rate": 0.202991452991453,
+            "roc_auc": 0.8346974206349206
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.49714967608451843,
+            "pred_pos_rate": 0.4017094017094017,
+            "roc_auc": 0.7965986906463993
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6499724984169006,
+            "pred_pos_rate": 0.6512738853503185,
+            "roc_auc": 0.8100459492630874
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5117731690406799,
+            "pred_pos_rate": 0.45962732919254656,
+            "roc_auc": 0.795819335572975
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.6065695881843567,
+            "pred_pos_rate": 0.5835820895522388,
+            "roc_auc": 0.8138311177815896
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.09755466878414154,
+            "pred_pos_rate": 0.010309278350515464,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.26962587237358093,
+            "pred_pos_rate": 0.18548387096774194,
+            "roc_auc": 0.8812785388127854
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.6715965270996094,
+            "pred_pos_rate": 0.6896551724137931,
+            "roc_auc": 0.8228349640171424
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.5147863626480103,
+            "pred_pos_rate": 0.4409090909090909,
+            "roc_auc": 0.8421891801698245
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.2858171761035919,
+            "pred_pos_rate": 0.12418300653594772,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.3012930750846863,
+            "pred_pos_rate": 0.16375545851528384,
+            "roc_auc": 0.8442460317460317
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.23595213890075684,
+            "pred_pos_rate": 0.10526315789473684,
+            "roc_auc": 0.829868078384494
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.25302034616470337,
+            "pred_pos_rate": 0.09725158562367865,
+            "roc_auc": 0.8422933111757374
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.26808321475982666,
+            "pred_pos_rate": 0.12018140589569161,
+            "roc_auc": 0.793361383824217
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.2045315057039261,
+            "pred_pos_rate": 0.057971014492753624,
+            "roc_auc": 0.8250071367399372
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.2673060894012451,
+            "pred_pos_rate": 0.07822410147991543,
+            "roc_auc": 0.8303544494720966
+          }
+        ]
+      },
+      "L_TC": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr"
+        ],
+        "fusion": "late",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6900826446280992,
+            "std": 0.0
+          },
+          "macro": {
+            "mean": 0.7765231421569145,
+            "std": 0.0
+          },
+          "prauc": {
+            "mean": 0.7365551232360016,
+            "std": 0.0
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5499999999999999,
+          "f1": 0.6900826446280992,
+          "macro": 0.7765231421569145,
+          "prauc": 0.7365552389399175,
+          "roc_auc": 0.8743548969770474,
+          "prauc_lift": 2.685279677114443
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5499999999999999,
+          "f1": 0.5301837270341208,
+          "macro": 0.7218621098542042,
+          "prauc": 0.5288779538169677,
+          "roc_auc": 0.8379308677785835,
+          "prauc_lift": 3.7041604498761713
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5499999999999999,
+          "f1": 0.7395185285366513,
+          "macro": 0.7680697183337956,
+          "prauc": 0.7873209104217835,
+          "roc_auc": 0.8607770129525829,
+          "prauc_lift": 2.023990828255024
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.6404309868812561,
+            "pred_pos_rate": 0.6517341040462428,
+            "roc_auc": 0.8600493166715426
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.03375782072544098,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.4629281163215637,
+            "pred_pos_rate": 0.3869346733668342,
+            "roc_auc": 0.8712842712842712
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.3367975950241089,
+            "pred_pos_rate": 0.2222222222222222,
+            "roc_auc": 0.8201264880952381
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.4995042085647583,
+            "pred_pos_rate": 0.43162393162393164,
+            "roc_auc": 0.8046504627887727
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6817907691001892,
+            "pred_pos_rate": 0.7404458598726115,
+            "roc_auc": 0.8025601752766591
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5352854132652283,
+            "pred_pos_rate": 0.4906832298136646,
+            "roc_auc": 0.8062709966405375
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.6219556331634521,
+            "pred_pos_rate": 0.6223880597014926,
+            "roc_auc": 0.8141437964551173
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.10150378197431564,
+            "pred_pos_rate": 0.005154639175257732,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.2911430597305298,
+            "pred_pos_rate": 0.21774193548387097,
+            "roc_auc": 0.8778145173988348
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.6739968061447144,
+            "pred_pos_rate": 0.7198275862068966,
+            "roc_auc": 0.8009218080375191
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.518022358417511,
+            "pred_pos_rate": 0.4666666666666667,
+            "roc_auc": 0.8328729281767955
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.3207153081893921,
+            "pred_pos_rate": 0.21568627450980393,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.3196675777435303,
+            "pred_pos_rate": 0.21397379912663755,
+            "roc_auc": 0.8319775132275132
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.2443501502275467,
+            "pred_pos_rate": 0.1206140350877193,
+            "roc_auc": 0.8103573410750118
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.2729041874408722,
+            "pred_pos_rate": 0.12684989429175475,
+            "roc_auc": 0.823722476111342
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.2859824299812317,
+            "pred_pos_rate": 0.15419501133786848,
+            "roc_auc": 0.7889200561009818
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.2289544939994812,
+            "pred_pos_rate": 0.08281573498964803,
+            "roc_auc": 0.8099486154724522
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.2811844050884247,
+            "pred_pos_rate": 0.14799154334038056,
+            "roc_auc": 0.8099170437405732
+          }
+        ]
+      },
+      "L_TCI": {
+        "features": [
+          "title_xlmr",
+          "content_xlmr",
+          "img_vit"
+        ],
+        "fusion": "late",
+        "seeds_test": {
+          "f1": {
+            "mean": 0.6904663640115559,
+            "std": 0.0
+          },
+          "macro": {
+            "mean": 0.7766774233220486,
+            "std": 0.0
+          },
+          "prauc": {
+            "mean": 0.7369296747690092,
+            "std": 0.0
+          }
+        },
+        "test": {
+          "n": 7893,
+          "pos_rate": 0.27429367794248066,
+          "thr": 0.5499999999999999,
+          "f1": 0.6904663640115559,
+          "macro": 0.7766774233220486,
+          "prauc": 0.7369296747690092,
+          "roc_auc": 0.874329778278091,
+          "prauc_lift": 2.686644768107062
+        },
+        "test_new_articles": {
+          "n": 3677,
+          "pos_rate": 0.14277943976067448,
+          "thr": 0.5499999999999999,
+          "f1": 0.5313588850174216,
+          "macro": 0.7223342926537317,
+          "prauc": 0.5284960895953592,
+          "roc_auc": 0.8378006405607928,
+          "prauc_lift": 3.701485945604068
+        },
+        "test_v1_articles": {
+          "n": 4216,
+          "pos_rate": 0.3889943074003795,
+          "thr": 0.5499999999999999,
+          "f1": 0.7398593834505138,
+          "macro": 0.768324284036199,
+          "prauc": 0.7879420722574173,
+          "roc_auc": 0.8608421072564763,
+          "prauc_lift": 2.025587668681263
+        },
+        "per_source": [
+          {
+            "source": "afamily.vn",
+            "n": 692,
+            "pos_rate": 0.4869942196531792,
+            "mean_prob": 0.640920102596283,
+            "pred_pos_rate": 0.6502890173410405,
+            "roc_auc": 0.8602582856187571
+          },
+          {
+            "source": "baochinhphu.vn",
+            "n": 192,
+            "pos_rate": 0.015625,
+            "mean_prob": 0.033135056495666504,
+            "pred_pos_rate": 0.0,
+            "roc_auc": null
+          },
+          {
+            "source": "cafef.vn",
+            "n": 199,
+            "pos_rate": 0.22613065326633167,
+            "mean_prob": 0.46155592799186707,
+            "pred_pos_rate": 0.38190954773869346,
+            "roc_auc": 0.8731601731601731
+          },
+          {
+            "source": "dantri.com.vn",
+            "n": 468,
+            "pos_rate": 0.1794871794871795,
+            "mean_prob": 0.3369111716747284,
+            "pred_pos_rate": 0.22435897435897437,
+            "roc_auc": 0.8210565476190476
+          },
+          {
+            "source": "docnhanh.vn",
+            "n": 234,
+            "pos_rate": 0.41452991452991456,
+            "mean_prob": 0.49911820888519287,
+            "pred_pos_rate": 0.42735042735042733,
+            "roc_auc": 0.8048009632026488
+          },
+          {
+            "source": "eva.vn",
+            "n": 628,
+            "pos_rate": 0.49522292993630573,
+            "mean_prob": 0.6831066608428955,
+            "pred_pos_rate": 0.7420382165605095,
+            "roc_auc": 0.8026108919025835
+          },
+          {
+            "source": "giadinh.suckhoedoisong.vn",
+            "n": 161,
+            "pos_rate": 0.2919254658385093,
+            "mean_prob": 0.5357515215873718,
+            "pred_pos_rate": 0.4906832298136646,
+            "roc_auc": 0.805524449421426
+          },
+          {
+            "source": "kenh14.vn",
+            "n": 670,
+            "pos_rate": 0.5253731343283582,
+            "mean_prob": 0.6221441626548767,
+            "pred_pos_rate": 0.6223880597014926,
+            "roc_auc": 0.8144207404230989
+          },
+          {
+            "source": "nhandan.vn",
+            "n": 388,
+            "pos_rate": 0.03350515463917526,
+            "mean_prob": 0.10098577290773392,
+            "pred_pos_rate": 0.005154639175257732,
+            "roc_auc": null
+          },
+          {
+            "source": "phunuvietnam.vn",
+            "n": 248,
+            "pos_rate": 0.11693548387096774,
+            "mean_prob": 0.2917746305465698,
+            "pred_pos_rate": 0.2217741935483871,
+            "roc_auc": 0.8778145173988349
+          },
+          {
+            "source": "saostar.vn",
+            "n": 232,
+            "pos_rate": 0.6422413793103449,
+            "mean_prob": 0.675232470035553,
+            "pred_pos_rate": 0.7198275862068966,
+            "roc_auc": 0.8010835287458559
+          },
+          {
+            "source": "soha.vn",
+            "n": 660,
+            "pos_rate": 0.45151515151515154,
+            "mean_prob": 0.5175696015357971,
+            "pred_pos_rate": 0.4696969696969697,
+            "roc_auc": 0.8324279728577256
+          },
+          {
+            "source": "suckhoedoisong.vn",
+            "n": 153,
+            "pos_rate": 0.0784313725490196,
+            "mean_prob": 0.3212628960609436,
+            "pred_pos_rate": 0.20915032679738563,
+            "roc_auc": null
+          },
+          {
+            "source": "thanhnien.vn",
+            "n": 458,
+            "pos_rate": 0.17467248908296942,
+            "mean_prob": 0.3189990222454071,
+            "pred_pos_rate": 0.21397379912663755,
+            "roc_auc": 0.8308862433862434
+          },
+          {
+            "source": "tienphong.vn",
+            "n": 456,
+            "pos_rate": 0.12938596491228072,
+            "mean_prob": 0.2440127432346344,
+            "pred_pos_rate": 0.125,
+            "roc_auc": 0.8107415787900782
+          },
+          {
+            "source": "tuoitre.vn",
+            "n": 473,
+            "pos_rate": 0.1226215644820296,
+            "mean_prob": 0.2720731794834137,
+            "pred_pos_rate": 0.12684989429175475,
+            "roc_auc": 0.8234316576651434
+          },
+          {
+            "source": "vietnamnet.vn",
+            "n": 441,
+            "pos_rate": 0.1564625850340136,
+            "mean_prob": 0.28537097573280334,
+            "pred_pos_rate": 0.1564625850340136,
+            "roc_auc": 0.7888031790556335
+          },
+          {
+            "source": "vnexpress.net",
+            "n": 483,
+            "pos_rate": 0.06418219461697723,
+            "mean_prob": 0.229913592338562,
+            "pred_pos_rate": 0.08695652173913043,
+            "roc_auc": 0.810448187268056
+          },
+          {
+            "source": "znews.vn",
+            "n": 473,
+            "pos_rate": 0.13742071881606766,
+            "mean_prob": 0.27997273206710815,
+            "pred_pos_rate": 0.14587737843551796,
+            "roc_auc": 0.8091628959276018
+          }
+        ]
+      }
+    },
+    "source_only": {
+      "n": 7893,
+      "pos_rate": 0.27429367794248066,
+      "thr": 0.3,
+      "f1": 0.584737739064571,
+      "macro": 0.6879900023261931,
+      "prauc": 0.49262437715233354,
+      "roc_auc": 0.75981056549731,
+      "prauc_lift": 1.7959742304218793
+    }
+  },
+  "argv": [
+    "D:\\clickbait-lens\\src\\detection\\multimodal\\evaluate_v2.py",
+    "--config",
+    "configs/detection_multimodal.yaml",
+    "--v1-cache",
+    "D:\\clickbait\\cache_by_split",
+    "--v2-cache",
+    "D:\\clickbait\\cache_v2",
+    "--protocol",
+    "both",
+    "--experiments",
+    "T",
+    "D3.2",
+    "TC",
+    "D3.4",
+    "L_TC",
+    "L_TCI",
+    "--out-root",
+    "D:\\clickbait\\T3_runs"
+  ]
+}

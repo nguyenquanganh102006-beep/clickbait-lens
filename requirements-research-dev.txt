@@ -1,3 +1,4 @@
 -r requirements-research.txt
 pytest==8.4.2
 black==25.1.0
+scikit-learn==1.9.1
