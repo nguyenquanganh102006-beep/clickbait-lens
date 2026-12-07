@@ -1,116 +1,65 @@
 # Clickbait Lens
 
-Clickbait Lens phân tích bài báo tiếng Việt theo ba tác vụ: phát hiện clickbait, phân loại năm kiểu clickbait và kiểm tra tính nhất quán giữa tiêu đề, thân bài và ảnh. Kho này chứa công cụ gán nhãn, code nghiên cứu và dashboard demo.
+Clickbait Lens là dự án phân tích **clickbait trong tin tức tiếng Việt** của Nhóm 3, học phần Nhập môn Khoa học dữ liệu (IT4142), Đại học Bách khoa Hà Nội. Nhóm xây dựng bộ dữ liệu bài báo đa phương thức, thiết kế quy tắc gán nhãn, phân tích dữ liệu và đánh giá chín hướng thực nghiệm. Công cụ gán nhãn hỗ trợ xây dựng dữ liệu. Dashboard minh họa cách tích hợp các mô hình và rà kết quả theo từng bài.
 
-| Muốn làm gì | Chạy hoặc xem ở đâu |
+## Bài toán
+
+| Nhánh | Câu hỏi | Đầu ra |
+| --- | --- | --- |
+| **Detection** | Bài báo có sử dụng thủ pháp thu hút lượt nhấp không? | Clickbait hoặc non-clickbait. |
+| **Type** | Bài báo sử dụng những thủ pháp nào? | Năm nhãn có thể đồng xuất hiện: gợi tò mò, phóng đại, khai thác cảm xúc, dùng câu hỏi làm mồi nhấp và trình bày gây hiểu lầm. |
+| **Consistency** | Hai thành phần của bài báo có nhất quán với nhau không? | Consistent, Inconsistent hoặc Insufficient Evidence cho từng cặp tiêu đề–nội dung, tiêu đề–ảnh và ảnh–nội dung. |
+
+Đầu vào là tiêu đề, nội dung bài báo và ảnh đại diện, tùy cấu hình. Consistency đối chiếu bằng chứng bên trong bài. Việc kiểm chứng tính xác thực của sự kiện ngoài đời nằm ngoài phạm vi dự án.
+
+## Dữ liệu và quy trình
+
+1. **Thu thập và chuẩn hóa.** Nhóm tổng hợp 81.259 bài từ 23 nguồn báo. Bản sạch gồm 80.012 bài, mỗi bài có một ảnh đại diện.
+2. **Gán nhãn và rà soát.** Bộ quy tắc ghi rõ bằng chứng cho từng nhãn và phân biệt thiếu đầu vào với thiếu bằng chứng. Công cụ Gemini API tạo nhãn và lưu căn cứ để rà lại. Nhóm tổng hợp 55.562 bài có bản ghi nhãn và lọc còn 52.620 bài đủ điều kiện thực nghiệm từ 22 nguồn.
+3. **Phân tích khám phá.** Trong bộ dữ liệu thực nghiệm, 14.434 bài mang nhãn clickbait (27,43%). Nhóm khảo sát chênh lệch theo nguồn, mối liên hệ với độ dài tiêu đề, sự đồng xuất hiện giữa các kiểu clickbait và tình trạng mất cân bằng lớp.
+4. **Chia tập và đánh giá.** Bộ chia chung có 36.834 bài huấn luyện, 7.893 bài xác thực và 7.893 bài kiểm thử. Bài trùng và các bài liên quan được gom theo nhóm để hạn chế rò rỉ. Mô hình và ngưỡng được lựa chọn theo giao thức của từng nhiệm vụ trước khi báo cáo điểm kiểm thử.
+
+Trong mẫu rà thủ công 2.000 bài, nhãn tự động khớp cả chín quyết định ở 1.321/1.992 bài đủ nhãn (66,32%) và khớp 16.062/17.984 quyết định có thể đối chiếu (89,31%). Hai tỷ lệ này đo mức khớp nhãn trên mẫu rà. Điểm mô hình được tính riêng trên tập kiểm thử.
+
+## Kết quả đại diện
+
+Các điểm dưới đây là **Macro-F1 trên 7.893 bài kiểm thử với nhãn tham chiếu do AI hỗ trợ tạo**. Mỗi hàng đại diện một nhiệm vụ và cần được đọc theo phân bố lớp của nhiệm vụ đó.
+
+| Nhiệm vụ | Cấu hình đại diện | Macro-F1 |
+| --- | --- | ---: |
+| Detection · Học máy truyền thống | TF-IDF, đặc trưng thủ công và hồi quy logistic | 0,7864 |
+| Detection · Học sâu văn bản | XLM-R Head+Tail | 0,7982 |
+| Detection · Học sâu đa phương thức | Ghép tiêu đề, nội dung và ảnh, ensemble năm seed | 0,7878 |
+| Type · Học máy đa nhãn | Stacking | 0,499 |
+| Type · Transformer đa nhãn | PhoBERT, ensemble ba seed | 0,534 |
+| Type · Kiến trúc cải tiến | PhoBERT, ensemble hai seed giữ riêng Misleading | 0,5261 |
+| Consistency · Tiêu đề–nội dung | E5 theo đoạn và MLP | 0,3722 |
+| Consistency · Tiêu đề–ảnh | Fusion MLP, chọn lớp có điểm cao nhất | 0,370 |
+| Consistency · Ảnh–nội dung | Attention và mẫu âm khó | 0,3627 |
+
+- **Detection.** Nội dung bổ sung tín hiệu cho một số cấu hình. Thêm ảnh vào tiêu đề và nội dung nâng nhẹ Macro-F1 trong đối chứng ghép vector, đồng thời PR-AUC giảm. [Học máy truyền thống](research/detection/classical/) · [Học sâu văn bản](docs/detection/DETECTION_TEXT_DL_REPORT.md) · [Đa phương thức](research/detection/multimodal/)
+- **Type.** Question-based dễ nhận diện hơn Misleading, vốn thường cần đối chiếu ngữ cảnh. Dự đoán cả năm nhãn âm khớp 72,57% bài trên tập kiểm thử nhưng có Macro-F1 bằng 0. Vì vậy, nhóm báo cáo F1 theo từng nhãn cùng với các chỉ số tổng hợp. [Stacking trên tập kiểm thử](docs/type_classification/nv1/test_tables.md) · [Thực nghiệm Transformer](research/type-classification/transformer/) · [Đối chứng nâng cao](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md)
+- **Consistency.** Lớp Consistent chiếm trên 98% trong cả ba quan hệ. Ở tiêu đề–nội dung, mô hình đạt Accuracy 98,53% nhưng chỉ phát hiện đúng 2/79 bài Inconsistent trên tập kiểm thử. Các kết quả hiện tại có giá trị khảo sát và cần người đọc kiểm tra bằng chứng khi xem dự đoán. [Đánh giá tiêu đề–ảnh](research/consistency/title-image/REPORT_branch3_title_image_phase6_evaluation_v2.md)
+
+## Bắt đầu
+
+Từ thư mục gốc sau khi clone repo:
+
+| Mục tiêu | Điểm bắt đầu |
 | --- | --- |
-| Gán nhãn bằng giao diện Streamlit | [Công cụ gán nhãn](#công-cụ-gán-nhãn) · cổng 8501 |
-| Chạy gán nhãn hàng loạt bằng Gemini | [Worker Gemini](#worker-gemini) |
-| Xem bài và dự đoán của mô hình | [Dashboard demo](#dashboard-demo) · cổng 8765 |
-| Tái lập thực nghiệm | [Dữ liệu và kết quả](#dữ-liệu-và-kết-quả) |
+| **Đọc hoặc tái lập thực nghiệm** | Tra cứu bộ chia, cấu hình, lệnh chạy và kết quả theo nhiệm vụ. Cần bộ dữ liệu, ảnh và checkpoint tương ứng do nhóm quản lý ngoài Git. [Quy ước thực nghiệm](docs/research/RESEARCH_CONTRACTS.md) · [Hồ sơ bộ chia và cấu hình](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md) |
+| **Gán nhãn bài báo** | Dùng giao diện Streamlit để nạp CSV và thư mục ảnh, chạy một lượt nhỏ và rà bằng chứng. Luồng hàng loạt có checkpoint để tiếp tục sau khi dừng. [Cài và chạy công cụ](docs/labeling/LABELER.md) · [Quy tắc và kiểm tra](docs/labeling/ANNOTATION.md) · [Worker Gemini](docs/labeling/GEMINI_AUTONOMOUS.md) |
+| **Chạy dashboard dự đoán** | Dashboard Flask đọc SQLite để hiển thị thống kê, lọc bài, xem dự đoán và ghi chú rà soát. Worker thu thập và suy luận chạy riêng, dùng các bundle và checkpoint đã chuẩn bị. [Hướng dẫn demo](demo/README.md) |
 
-## Lấy mã nguồn
+Dashboard sử dụng cấu hình phục vụ tích hợp. Dự đoán trên dashboard và điểm kiểm thử trong bảng thuộc các phép đo khác nhau. Dữ liệu vận hành, toàn văn, ảnh, checkpoint cục bộ và thông tin xác thực được quản lý ngoài repo.
 
-Chạy các lệnh từ thư mục gốc repo. Python 3.11 trở lên cho công cụ gán nhãn. Với dashboard và worker suy luận, dùng môi trường Python 3.12 có PyTorch tương thích phần cứng.
+## Cấu trúc repo
 
-```powershell
-git clone --branch main https://github.com/nguyenquanganh102006-beep/clickbait-lens.git
-cd clickbait-lens
-```
-
-## Công cụ gán nhãn
-
-**Windows (PowerShell)**
-
-```powershell
-.\scripts\setup_windows.bat
-.\scripts\run_windows.bat
-```
-
-**macOS hoặc Linux**
-
-```sh
-sh scripts/setup_unix.sh
-sh scripts/run_unix.sh
-```
-
-Mở <http://127.0.0.1:8501>. Trong **Kết nối AI**, chọn Gemini hoặc OpenAI, chọn model có hỗ trợ ảnh và đầu ra có cấu trúc rồi nhập key. Trong **Gán nhãn đa phương thức**, chọn CSV và thư mục ảnh. CSV cần các cột `article_id`, `title`, `content`, `image_path`. Nếu `image_path` là `images/a_1.jpg`, chọn thư mục gốc chứa `images/`. Chạy thử vài bài, kiểm tra bằng chứng và hàng chờ review, rồi tải CSV kết quả. Chế độ mô phỏng dùng để thử giao diện.
-
-Luồng rà kỹ v4.1 ghi nhãn Detection, năm Type và ba quan hệ TC/TI/IC. Hai lượt đánh giá được dùng để lấy đồng thuận theo từng target, có thể thêm lượt phân xử. Giữ Unknown khi thiếu căn cứ và dùng `label_mask_json` để biết trường nào có thể sử dụng. Xem [hướng dẫn gán nhãn](docs/labeling/LABELER.md) và [quy trình kiểm tra](docs/labeling/ANNOTATION.md).
-
-### Worker Gemini
-
-Sau khi cài tool, trên Windows chạy:
-
-```powershell
-.\scripts\run_gemini_autonomous.bat
-```
-
-Nhập API key ở lời nhắc ẩn. Cấu hình mặc định đọc `../data_pr/clean_final/data.csv` và ảnh tương ứng, lọc bài của Nguyễn Minh Tuấn rồi ghi `../data_pr/clean_final/data_tuan_labeled.csv`. Với bố cục khác, chạy script Python trực tiếp và đặt đường dẫn cùng người thu thập:
-
-```powershell
-$py = ".\.venv\Scripts\python.exe"
-& $py scripts/run_gemini_autonomous.py --csv D:/datasets/clean_final/data.csv --image-root D:/datasets/clean_final --contributor "Nguyễn Minh Tuấn" --destination D:/datasets/clean_final/data_tuan_labeled.csv
-```
-
-Luồng hàng loạt mặc định dùng một lượt mỗi bài. Nó lưu checkpoint, giữ kết quả đã ghi khi hết quota và tiếp tục từ checkpoint ở lần sau. Tiến độ mặc định ở `data/output/tuan_run/`. Dùng một worker ghi vào cùng thư mục chạy. Xem [tham số, checkpoint và cách đổi model](docs/labeling/GEMINI_AUTONOMOUS.md).
-
-## Dashboard demo
-
-Dashboard Flask đọc SQLite và phục vụ lọc bài, thống kê, ghi chú rà soát và xuất CSV. Worker demo là tiến trình riêng: phát hiện URL, thu bài, chạy Detection, Type, Consistency rồi ghi dự đoán. Nó dùng checkpoint cục bộ. Worker Gemini ở mục trước phục vụ gán nhãn dữ liệu nghiên cứu.
-
-### Cài môi trường và mở dashboard
-
-Ví dụ Windows PowerShell. Có thể dùng môi trường nghiên cứu đã cài PyTorch. Nếu cần môi trường riêng, tạo bằng `py -3.12 -m venv .venv-demo`.
-
-```powershell
-$py = ".\.venv-demo\Scripts\python.exe"
-& $py -m pip install -r requirements/type-advanced.txt -r demo/requirements.txt py_vncorenlp==0.1.4
-& $py -m demo.service serve
-```
-
-Mở <http://127.0.0.1:8765/>. SQLite mặc định ở `data/local/clickbait-demo.sqlite3`. Với thư mục mới, dashboard sẽ trống cho đến khi worker ghi bài và dự đoán.
-
-### Bật worker thu thập và suy luận
-
-Chuẩn bị bundle `models.joblib` của Detection/Consistency và receipt ensemble Type V2 (`frozen.json`) cùng các checkpoint, config và tệp mà receipt tham chiếu. Máy chạy cần Java, VnCoreNLP, bộ PhoBERT cục bộ và SigLIP đúng revision trong bộ nhớ đệm. Receipt và config hiện có thể chứa đường dẫn tuyệt đối. Khi chuyển máy, đặt artifact và xuất lại receipt/config theo đường dẫn cục bộ, giữ nguyên mô hình và ngưỡng, rồi xác minh lại checksum. Xem [chuẩn bị bundle](demo/README.md) và [tái lập mô hình V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md).
-
-Mở PowerShell thứ hai tại gốc repo và đặt lại `$py`. Chạy một chu kỳ trước để xác nhận đủ artifact:
-
-```powershell
-$py = ".\.venv-demo\Scripts\python.exe"
-& $py -m demo.service work --mode live --limit 4 --once --device cpu
-```
-
-Khi đã thấy bài và dự đoán trong dashboard, chạy thường trực:
-
-```powershell
-& $py -m demo.service work --mode both --limit 4 --interval 300 --device cpu
-```
-
-Nếu môi trường có PyTorch CUDA, đổi `--device cpu` thành `--device cuda`. Nếu artifact nằm ở đường dẫn khác, truyền `--models <models.joblib>` và `--type-receipt <frozen.json>`. `live` thu bài mới, `backfill` quét bài lịch sử năm 2026 và `both` chạy cả hai. Có thể thêm `--source tenmien.vn` để thử một nguồn. Dừng bằng Ctrl+C và chạy lại để tiếp tục hàng đợi SQLite. Chạy một worker cho mỗi database.
-
-## Cấu trúc thư mục
-
-| Thư mục | Nội dung |
+| Đường dẫn | Nội dung |
 | --- | --- |
-| `src/`, `scripts/`, `tests/` | Mã dùng chung, lệnh chạy và kiểm thử. |
-| `demo/` | Dashboard, worker thu thập và suy luận, hướng dẫn vận hành. |
-| `config/`, `prompts/` | Schema, taxonomy và prompt của công cụ gán nhãn. |
-| `configs/`, `requirements/` | Cấu hình và thư viện bổ sung cho từng hướng thực nghiệm. |
-| `data/`, `docs/`, `notebooks/` | Manifest, [mục lục tài liệu](docs/README.md) và notebook dùng với mã trong repo. |
-| `research/` | Báo cáo, notebook và kết quả bàn giao theo tác vụ. |
-
-### Báo cáo và kết quả bàn giao
-
-- Detection: [học máy truyền thống](research/detection/classical/), [học sâu văn bản](docs/detection/DETECTION_TEXT_DL_REPORT.md) và [đa phương thức](research/detection/multimodal/).
-- Type: [học máy truyền thống](research/type-classification/classical/), [Transformer](research/type-classification/transformer/) và [tối ưu V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md).
-- Consistency: [báo cáo xây dựng mô hình tiêu đề–ảnh](research/consistency/title-image/REPORT_branch3_title_image_phase5_model_building_v2.md) và [báo cáo đánh giá](research/consistency/title-image/REPORT_branch3_title_image_phase6_evaluation_v2.md).
-
-## Dữ liệu và kết quả
-
-- [Quy ước dữ liệu và thực nghiệm](docs/research/RESEARCH_CONTRACTS.md) trình bày manifest, split, checkpoint và định dạng dự đoán.
-- [Đối chứng và kết quả Type V2](docs/type_classification/TYPE_V2_OPTIMIZATION_PLAN.md) có lệnh chuẩn bị snapshot, huấn luyện, khóa ngưỡng và chấm trên split chung.
-- [Dashboard và các mô hình demo](demo/README.md) ghi cấu hình, chỉ số và cách chạy worker.
-- Bài báo, ảnh, checkpoint, receipt có đường dẫn máy, SQLite vận hành và API key được quản lý ngoài Git. Dùng các artifact tin cậy từ kho nội bộ của nhóm.
-- Kết quả pseudo-test đo độ khớp với nhãn tham chiếu. Điểm selection và điểm test được ghi riêng trong từng báo cáo.
+| [research/](research/) | Báo cáo, notebook và kết quả theo nhánh. |
+| [docs/](docs/README.md) | Tài liệu gán nhãn, giao thức nghiên cứu và hồ sơ thực nghiệm. |
+| [src/](src/) · [scripts/](scripts/) · [configs/](configs/) | Mã dùng chung, lệnh chạy và cấu hình mô hình. |
+| [config/](config/) · [prompts/](prompts/) | Lược đồ nhãn và prompt gán nhãn đa phương thức. |
+| [data/](data/README.md) | Quy ước dữ liệu và các manifest được lưu trong repo. |
+| [demo/](demo/README.md) | Dashboard, lưu trữ SQLite và worker thu thập, suy luận. |
